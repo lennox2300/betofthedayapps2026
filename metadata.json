@@ -1,0 +1,6 @@
+{
+  "name": "Bet of the day",
+  "description": "Premium Sports Tipster SaaS platform styled after Bet365 with professional dash, 3-level access control, and bankroll analytics.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
