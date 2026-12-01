@@ -1,36 +1,50 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap');
 @import "tailwindcss";
 
 @theme {
-  --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
+  --font-sans: 'Space Grotesk', system-ui, -apple-system, sans-serif;
   --font-display: 'Space Grotesk', system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', monospace;
 }
 
-body {
-  background-color: #0a0a0a;
+* {
+  font-family: 'Space Grotesk', system-ui, -apple-system, sans-serif;
+  box-sizing: border-box;
+}
+
+.mono {
+  font-family: 'JetBrains Mono', monospace;
+}
+
+html, body, #root {
+  min-height: 100%;
+  margin: 0;
+  padding: 0;
+  background-color: #09090b;
   color: #ffffff;
-  font-family: var(--font-sans);
-  overflow-x: hidden;
+  overflow-x: clip;
+  -webkit-overflow-scrolling: touch;
 }
 
-/* Custom scrollbar for authentic premium dashboard appearance */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Scrollbar invisible globally (no visible scrollbar gauge) */
+* {
+  scrollbar-width: none; /* Firefox */
+  -ms-overflow-style: none; /* IE and Edge */
+}
+
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-
-::-webkit-scrollbar-track {
-  background: #0a0a0a;
-}
-
-::-webkit-scrollbar-thumb {
-  background: #2a2a2a;
-  border-radius: 4px;
-}
-
-::-webkit-scrollbar-thumb:hover {
-  background: #3a3a3a;
+  display: none; /* Chrome, Safari, Opera */
+  width: 0px;
+  height: 0px;
 }
 
 /* Custom animated border glowing effects */
@@ -57,14 +71,14 @@ body {
 
 /* Ticker tape marquee animation definitions */
 @keyframes marquee {
-  0% { transform: translate3d(-50%, 0, 0); }
-  100% { transform: translate3d(0, 0, 0); }
+  0% { transform: translate3d(0, 0, 0); }
+  100% { transform: translate3d(-50%, 0, 0); }
 }
 
 .animate-marquee {
   display: inline-flex;
   white-space: nowrap;
-  animation: marquee 35s linear infinite;
+  animation: marquee 140s linear infinite;
 }
 
 .animate-marquee:hover {
@@ -84,3 +98,114 @@ body {
   -ms-overflow-style: none;  /* IE and Edge */
   scrollbar-width: none;  /* Firefox */
 }
+
+/* Point lumineux discret sur l'onglet Actualité */
+.botd-news-dot {
+  position: relative;
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  flex: none;
+}
+
+.botd-news-dot::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  background: inherit;
+  animation: botd-news-ring 2.4s ease-out infinite;
+}
+
+@keyframes botd-news-ring {
+  0% {
+    transform: scale(1);
+    opacity: 0.55;
+  }
+  70%, 100% {
+    transform: scale(2.6);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .botd-news-dot::after {
+    animation: none;
+    opacity: 0;
+  }
+}
+
+@keyframes banker-live-pulse {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+    box-shadow: 0 0 12px rgba(251, 191, 36, 0.55);
+  }
+  50% {
+    opacity: 0.72;
+    transform: scale(1.03);
+    box-shadow: 0 0 20px rgba(251, 191, 36, 0.85);
+  }
+}
+
+.banker-live-blink {
+  animation: banker-live-pulse 1.15s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .banker-live-blink {
+    animation: none;
+  }
+}
+
+@keyframes ticket-vip-seal-solid {
+  0%, 40% {
+    opacity: 1;
+    transform: scale(1.04);
+    filter: drop-shadow(0 0 8px rgba(251, 191, 36, 0.85));
+  }
+  52%, 88% {
+    opacity: 0.06;
+    transform: scale(0.98);
+    filter: drop-shadow(0 0 2px rgba(251, 191, 36, 0.2));
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1.04);
+    filter: drop-shadow(0 0 8px rgba(251, 191, 36, 0.85));
+  }
+}
+
+@keyframes ticket-vip-seal-contour {
+  0%, 40% {
+    opacity: 0.45;
+    filter: drop-shadow(0 0 2px rgba(251, 191, 36, 0.3));
+  }
+  52%, 88% {
+    opacity: 1;
+    filter: drop-shadow(0 0 7px rgba(251, 191, 36, 0.75));
+  }
+  100% {
+    opacity: 0.45;
+    filter: drop-shadow(0 0 2px rgba(251, 191, 36, 0.3));
+  }
+}
+
+.ticket-vip-seal-solid {
+  animation: ticket-vip-seal-solid 1.25s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.ticket-vip-seal-contour {
+  animation: ticket-vip-seal-contour 1.25s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ticket-vip-seal-solid,
+  .ticket-vip-seal-contour {
+    animation: none;
+    opacity: 1;
+  }
+}
+
+

@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="48" viewBox="0 0 320 48">
+<defs>
+<linearGradient id="gold" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#ffe27a"/>
+<stop offset="1" stop-color="#ffcc4d"/>
+</linearGradient>
+</defs>
+<text x="160" y="32" text-anchor="middle" font-family="Space Grotesk, sans-serif" font-size="28" font-weight="900" letter-spacing="1">
+<tspan fill="#FFFFFF" stroke="#000000" stroke-width="0.6">BET OF </tspan>
+<tspan fill="url(#gold)" stroke="#7a5200" stroke-width="0.6">THE DAY</tspan>
+</text>
+</svg>

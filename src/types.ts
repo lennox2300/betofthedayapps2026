@@ -38,15 +38,17 @@ export interface Pick {
   betType: string;
   odds: number;
   stakeUnits: number;
-  status: 'pending' | 'win' | 'loss';
+  status: 'pending' | 'win' | 'loss' | 'won' | 'lost' | 'void' | 'refunded';
   analysis: string;
   dateTime: string; // ISO format
   isPublic?: boolean;
-  sport?: 'foot' | 'basket' | 'tennis' | 'hockey' | 'boxe' | 'mma' | 'rugby' | 'sport_us' | 'boxe_mma';
-  pickType?: 'simple' | 'combiné';
+  sport?: 'foot' | 'basket' | 'tennis' | 'hockey' | 'boxe' | 'mma' | 'rugby' | 'sport_us' | 'boxe_mma' | 'nfl' | 'mlb' | 'ticket_perso';
+  pickType?: 'simple' | 'combiné' | 'perso';
   league?: string;
   selections?: PickSelection[];
   score?: string;
+  imageUrl?: string; // Captured ticket or BetBuilder image URL
+  ticketTitle?: string; // Custom ticket title e.g. "Ticket perso frank"
 }
 
 export interface Broadcast {
@@ -197,3 +199,29 @@ export interface PlatformStats {
   wonPicksThisMonth: number;
   lostPicksThisMonth: number;
 }
+
+export interface VipOpenConfig {
+  enabled: boolean;
+  openedAt: string | null;
+  expiresAt: string | null;
+  durationValue: number;
+  durationUnit: 'hours' | 'days';
+}
+
+export type SuperBankerSport = 'foot' | 'basket' | 'tennis' | 'sport_us' | 'autre';
+
+export interface SuperBankerItem {
+  id: string;
+  title: string;
+  sport: SuperBankerSport;
+  dateTime: string; // ISO string
+  imageUrl: string; // Data URL or hosted/Supabase URL
+  odds?: number; // Cote du ticket (ex: 1.95)
+  stakeUnits?: number; // Somme misée en € (ex: 100)
+  isVip: boolean;
+  isActive: boolean;
+  expiresAt: string | null;
+  resultStatus?: 'live' | 'win' | 'loss' | 'void' | 'archived';
+  createdAt: string;
+}
+

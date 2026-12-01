@@ -25,7 +25,7 @@ export const CustomAudioPlayer: React.FC<CustomAudioPlayerProps> = ({ src }) => 
       audioRef.current.pause();
       setIsPlaying(false);
     } else {
-      audioRef.current.play().catch(err => console.log('Playback error:', err));
+      audioRef.current.play().catch(() => setIsPlaying(false));
       setIsPlaying(true);
     }
   };
@@ -155,7 +155,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({ src }) => 
       videoRef.current.pause();
       setIsPlaying(false);
     } else {
-      videoRef.current.play().catch(err => console.log('Video playback error:', err));
+      videoRef.current.play().catch(() => setIsPlaying(false));
       setIsPlaying(true);
     }
   };

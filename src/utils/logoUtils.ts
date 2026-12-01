@@ -1,8 +1,10 @@
 /**
  * Utility for mapping team / club names to high-quality logos
- * from the public CDN of luukhopman/football-logos repository.
- * Takes 0KB of local storage or server weight!
+ * from the public CDN of luukhopman/football-logos repository
+ * and custom championships/teams stored in Supabase.
  */
+
+import { supabase, isSupabaseConfigured } from './supabaseClient';
 
 export interface TeamLogoInfo {
   leagueFolder: string;
@@ -485,15 +487,23 @@ export const ESPN_SOCCER_TEAMS_MAP: Record<string, string> = {
   // Spain
   'real madrid': '86',
   'barcelona': '83',
+  'fc barcelona': '83',
   'barca': '83',
+  'barça': '83',
   'atletico': '1068',
   'atletico madrid': '1068',
   'atletico de madrid': '1068',
+  'atl. madrid': '1068',
+  'atl madrid': '1068',
+  'atlético': '1068',
+  'atlético madrid': '1068',
   'sevilla': '243',
   'real sociedad': '89',
   'athletic bilbao': '93',
   'athletic club': '93',
-  'villarreal': '3607',
+  'villarreal': '102',
+  'villarreal cf': '102',
+  'villareal': '102',
   'valencia': '95',
   'betis': '244',
   'real betis': '244',
@@ -583,78 +593,76 @@ export function getTeamLogoUrl(teamName: string): string | null {
   const clean = teamName.trim().toLowerCase()
     .replace(/^fc\s+/, '')
     .replace(/\s+fc$/, '')
+    .replace(/^cf\s+/, '')
+    .replace(/\s+cf$/, '')
     .replace(/^as\s+/, '')
     .replace(/^rc\s+/, '')
     .replace(/[🇫🇷🇨🇮🇧🇪🇩🇪🇪🇸🇮🇹🇬🇧🇵🇹🇳🇱🇧🇷🇦🇷🇲🇦🇩🇿🇹🇳🇸🇳🇨🇲🇨🇭🇭🇷🇺🇾🇨🇴🇺🇸🇨🇦🇸🇪🇳🇴🇩🇰🇵🇱🇹🇷🇺🇦🇦🇹🇲🇱🇪🇬🇬🇭🇯🇵🇰🇷🇦🇺🏀🏆🏆]/gu, '') // strip flags/emojis in lookup keys
     .replace(/\s+/g, ' ')
     .trim();
 
-  if (customTeams[cleanFull]) {
-    return customTeams[cleanFull];
+  const normalized = clean
+    .replace(/\b(?:fc|cf|sc|rc|as|ac|afc|ssc|rb|vfb|ogc|bsc|cd|ud|sk)\b/gi, '')
+    .replace(/\./g, ' ')
+    .replace(/\batl\b|\batlético\b/gi, 'atletico')
+    .replace(/\bst\b/gi, 'saint')
+    .replace(/\bman\s+utd\b|\bman\s+united\b/gi, 'manchester united')
+    .replace(/\bman\s+city\b/gi, 'manchester city')
+    .replace(/\bbarca\b|\bbarça\b/gi, 'barcelona')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  const candidates = Array.from(new Set([cleanFull, clean, normalized])).filter(Boolean);
+
+  // Exact lookups across candidates
+  for (const cand of candidates) {
+    if (customTeams[cand]) return customTeams[cand];
+    if (ESPN_SOCCER_TEAMS_MAP[cand]) return `https://a.espncdn.com/i/teamlogos/soccer/500/${ESPN_SOCCER_TEAMS_MAP[cand]}.png`;
+    if (NBA_LOGOS_MAP[cand]) return `https://a.espncdn.com/i/teamlogos/nba/500/${NBA_LOGOS_MAP[cand]}.png`;
+    if (EUROLEAGUE_LOGOS_MAP[cand]) return EUROLEAGUE_LOGOS_MAP[cand];
+    if (TEAM_LOGOS_MAP[cand]) {
+      const match = TEAM_LOGOS_MAP[cand];
+      const encodedLeague = encodeURIComponent(match.leagueFolder);
+      const encodedFile = encodeURIComponent(match.filename);
+      return `https://cdn.jsdelivr.net/gh/luukhopman/football-logos@master/logos/${encodedLeague}/${encodedFile}.png`;
+    }
+    if (COUNTRY_FLAGS_MAP[cand]) return `https://flagcdn.com/w80/${COUNTRY_FLAGS_MAP[cand]}.png`;
   }
-  if (customTeams[clean]) {
-    return customTeams[clean];
-  }
+
+  // Partial lookups across candidates
   const customKeys = Object.keys(customTeams);
-  const foundCustomKey = customKeys.find(k => k === clean || clean.includes(k) || k.includes(clean));
-  if (foundCustomKey) {
-    return customTeams[foundCustomKey];
+  for (const cand of candidates) {
+    const foundCustom = customKeys.find(k => k === cand || cand.includes(k) || k.includes(cand));
+    if (foundCustom) return customTeams[foundCustom];
   }
 
-  // 1. Try ESPN map for major European soccer clubs FIRST for perfect image stability and visual quality!
-  if (ESPN_SOCCER_TEAMS_MAP[clean]) {
-    return `https://a.espncdn.com/i/teamlogos/soccer/500/${ESPN_SOCCER_TEAMS_MAP[clean]}.png`;
-  }
-  const foundEspnKey = Object.keys(ESPN_SOCCER_TEAMS_MAP).find(k => k === clean || clean.includes(k) || k.includes(clean));
-  if (foundEspnKey) {
-    return `https://a.espncdn.com/i/teamlogos/soccer/500/${ESPN_SOCCER_TEAMS_MAP[foundEspnKey]}.png`;
+  const espnKeys = Object.keys(ESPN_SOCCER_TEAMS_MAP);
+  for (const cand of candidates) {
+    const foundEspn = espnKeys.find(k => k === cand || cand.includes(k) || k.includes(cand));
+    if (foundEspn) return `https://a.espncdn.com/i/teamlogos/soccer/500/${ESPN_SOCCER_TEAMS_MAP[foundEspn]}.png`;
   }
 
-  // 1.1. Try NBA Logomap first
-  if (NBA_LOGOS_MAP[clean]) {
-    return `https://a.espncdn.com/i/teamlogos/nba/500/${NBA_LOGOS_MAP[clean]}.png`;
-  }
-  const foundNbaKey = Object.keys(NBA_LOGOS_MAP).find(k => k === clean || clean.includes(k) || k.includes(clean));
-  if (foundNbaKey) {
-    return `https://a.espncdn.com/i/teamlogos/nba/500/${NBA_LOGOS_MAP[foundNbaKey]}.png`;
+  const nbaKeys = Object.keys(NBA_LOGOS_MAP);
+  for (const cand of candidates) {
+    const foundNba = nbaKeys.find(k => k === cand || cand.includes(k) || k.includes(cand));
+    if (foundNba) return `https://a.espncdn.com/i/teamlogos/nba/500/${NBA_LOGOS_MAP[foundNba]}.png`;
   }
 
-  // 1.5. Try Euroleague Basketball map
-  if (EUROLEAGUE_LOGOS_MAP[clean]) {
-    return EUROLEAGUE_LOGOS_MAP[clean];
-  }
-  const foundEuroKey = Object.keys(EUROLEAGUE_LOGOS_MAP).find(k => k === clean || clean.includes(k) || k.includes(clean));
-  if (foundEuroKey) {
-    return EUROLEAGUE_LOGOS_MAP[foundEuroKey];
+  const euroKeys = Object.keys(EUROLEAGUE_LOGOS_MAP);
+  for (const cand of candidates) {
+    const foundEuro = euroKeys.find(k => k === cand || cand.includes(k) || k.includes(cand));
+    if (foundEuro) return EUROLEAGUE_LOGOS_MAP[foundEuro];
   }
 
-  // 2. Try EXACT football club maps FIRST to prevent generic country words collision (e.g. "Roma" matching "Romania")
-  let match = TEAM_LOGOS_MAP[clean] || TEAM_LOGOS_MAP[teamName.trim().toLowerCase()];
-  if (match) {
-    const encodedLeague = encodeURIComponent(match.leagueFolder);
-    const encodedFile = encodeURIComponent(match.filename);
-    return `https://cdn.jsdelivr.net/gh/luukhopman/football-logos@master/logos/${encodedLeague}/${encodedFile}.png`;
-  }
-
-  // 3. Try EXACT Country Flags map next
-  if (COUNTRY_FLAGS_MAP[clean]) {
-    return `https://flagcdn.com/w80/${COUNTRY_FLAGS_MAP[clean]}.png`;
-  }
-
-  // 4. Try partial country match AFTER exact club check (avoid 'romania' matching 'roma')
-  const foundCountryKey = Object.keys(COUNTRY_FLAGS_MAP).find(k => k === clean || clean.includes(k));
-  if (foundCountryKey) {
-    return `https://flagcdn.com/w80/${COUNTRY_FLAGS_MAP[foundCountryKey]}.png`;
-  }
-
-  // 5. Try partial match on club keys
-  const keys = Object.keys(TEAM_LOGOS_MAP);
-  const foundKey = keys.find(k => k === clean || clean.includes(k) || k.includes(clean));
-  if (foundKey) {
-    match = TEAM_LOGOS_MAP[foundKey];
-    const encodedLeague = encodeURIComponent(match.leagueFolder);
-    const encodedFile = encodeURIComponent(match.filename);
-    return `https://cdn.jsdelivr.net/gh/luukhopman/football-logos@master/logos/${encodedLeague}/${encodedFile}.png`;
+  const teamKeys = Object.keys(TEAM_LOGOS_MAP);
+  for (const cand of candidates) {
+    const foundTeam = teamKeys.find(k => k === cand || cand.includes(k) || k.includes(cand));
+    if (foundTeam) {
+      const match = TEAM_LOGOS_MAP[foundTeam];
+      const encodedLeague = encodeURIComponent(match.leagueFolder);
+      const encodedFile = encodeURIComponent(match.filename);
+      return `https://cdn.jsdelivr.net/gh/luukhopman/football-logos@master/logos/${encodedLeague}/${encodedFile}.png`;
+    }
   }
 
   return null;
@@ -670,15 +678,15 @@ export const LEAGUE_LOGOS_MAP: Record<string, string> = {
   'euro league': 'https://upload.wikimedia.org/wikipedia/commons/e/ed/Euroleague_Basketball_logo.svg',
   'euroleague basket': 'https://upload.wikimedia.org/wikipedia/commons/e/ed/Euroleague_Basketball_logo.svg',
 
-  'france': 'https://upload.wikimedia.org/wikipedia/commons/4/4c/Ligue_1_McDonald%27s_logo.svg',
-  'ligue 1': 'https://upload.wikimedia.org/wikipedia/commons/4/4c/Ligue_1_McDonald%27s_logo.svg',
-  'ligue1': 'https://upload.wikimedia.org/wikipedia/commons/4/4c/Ligue_1_McDonald%27s_logo.svg',
-  'l1': 'https://upload.wikimedia.org/wikipedia/commons/4/4c/Ligue_1_McDonald%27s_logo.svg',
-  'ligue 1 france': 'https://upload.wikimedia.org/wikipedia/commons/4/4c/Ligue_1_McDonald%27s_logo.svg',
-  'championnat de france': 'https://upload.wikimedia.org/wikipedia/commons/4/4c/Ligue_1_McDonald%27s_logo.svg',
-  'ligue 1 mcdonalds': 'https://upload.wikimedia.org/wikipedia/commons/4/4c/Ligue_1_McDonald%27s_logo.svg',
-  'ligue 1 mc donald': 'https://upload.wikimedia.org/wikipedia/commons/4/4c/Ligue_1_McDonald%27s_logo.svg',
-  'ligue 1 uber eats': 'https://upload.wikimedia.org/wikipedia/commons/4/4c/Ligue_1_McDonald%27s_logo.svg',
+  'france': 'https://a.espncdn.com/i/leaguelogos/soccer/500/9.png',
+  'ligue 1': 'https://a.espncdn.com/i/leaguelogos/soccer/500/9.png',
+  'ligue1': 'https://a.espncdn.com/i/leaguelogos/soccer/500/9.png',
+  'l1': 'https://a.espncdn.com/i/leaguelogos/soccer/500/9.png',
+  'ligue 1 france': 'https://a.espncdn.com/i/leaguelogos/soccer/500/9.png',
+  'championnat de france': 'https://a.espncdn.com/i/leaguelogos/soccer/500/9.png',
+  'ligue 1 mcdonalds': 'https://a.espncdn.com/i/leaguelogos/soccer/500/9.png',
+  'ligue 1 mc donald': 'https://a.espncdn.com/i/leaguelogos/soccer/500/9.png',
+  'ligue 1 uber eats': 'https://a.espncdn.com/i/leaguelogos/soccer/500/9.png',
   
   'ligue 2': 'https://upload.wikimedia.org/wikipedia/commons/f/f4/Ligue2_BKT_logo_2020.svg',
   'ligue2': 'https://upload.wikimedia.org/wikipedia/commons/f/f4/Ligue2_BKT_logo_2020.svg',
@@ -691,45 +699,45 @@ export const LEAGUE_LOGOS_MAP: Record<string, string> = {
   'foot anglais': 'https://upload.wikimedia.org/wikipedia/commons/f/f2/Premier_League_Logo.svg',
   'football angleterre': 'https://upload.wikimedia.org/wikipedia/commons/f/f2/Premier_League_Logo.svg',
   'football anglettere': 'https://upload.wikimedia.org/wikipedia/commons/f/f2/Premier_League_Logo.svg',
-  'premier league': 'https://upload.wikimedia.org/wikipedia/commons/f/f2/Premier_League_Logo.svg',
-  'premierleague': 'https://upload.wikimedia.org/wikipedia/commons/f/f2/Premier_League_Logo.svg',
-  'premier ligue': 'https://upload.wikimedia.org/wikipedia/commons/f/f2/Premier_League_Logo.svg',
-  'premierligue': 'https://upload.wikimedia.org/wikipedia/commons/f/f2/Premier_League_Logo.svg',
-  'pl': 'https://upload.wikimedia.org/wikipedia/commons/f/f2/Premier_League_Logo.svg',
-  'epl': 'https://upload.wikimedia.org/wikipedia/commons/f/f2/Premier_League_Logo.svg',
-  'championnat d angleterre': 'https://upload.wikimedia.org/wikipedia/commons/f/f2/Premier_League_Logo.svg',
-  'championnat d anglettere': 'https://upload.wikimedia.org/wikipedia/commons/f/f2/Premier_League_Logo.svg',
-  'championa d angleterre': 'https://upload.wikimedia.org/wikipedia/commons/f/f2/Premier_League_Logo.svg',
-  'championa d anglettere': 'https://upload.wikimedia.org/wikipedia/commons/f/f2/Premier_League_Logo.svg',
-  'championa d anglettere premier league': 'https://upload.wikimedia.org/wikipedia/commons/f/f2/Premier_League_Logo.svg',
-  'championnat d angleterre premier league': 'https://upload.wikimedia.org/wikipedia/commons/f/f2/Premier_League_Logo.svg',
-  'premier league angleterre': 'https://upload.wikimedia.org/wikipedia/commons/f/f2/Premier_League_Logo.svg',
-  'ligue anglaise': 'https://upload.wikimedia.org/wikipedia/commons/f/f2/Premier_League_Logo.svg',
+  'premier league': 'https://a.espncdn.com/i/leaguelogos/soccer/500/23.png',
+  'premierleague': 'https://a.espncdn.com/i/leaguelogos/soccer/500/23.png',
+  'premier ligue': 'https://a.espncdn.com/i/leaguelogos/soccer/500/23.png',
+  'premierligue': 'https://a.espncdn.com/i/leaguelogos/soccer/500/23.png',
+  'pl': 'https://a.espncdn.com/i/leaguelogos/soccer/500/23.png',
+  'epl': 'https://a.espncdn.com/i/leaguelogos/soccer/500/23.png',
+  'championnat d angleterre': 'https://a.espncdn.com/i/leaguelogos/soccer/500/23.png',
+  'championnat d anglettere': 'https://a.espncdn.com/i/leaguelogos/soccer/500/23.png',
+  'championa d angleterre': 'https://a.espncdn.com/i/leaguelogos/soccer/500/23.png',
+  'championa d anglettere': 'https://a.espncdn.com/i/leaguelogos/soccer/500/23.png',
+  'championa d anglettere premier league': 'https://a.espncdn.com/i/leaguelogos/soccer/500/23.png',
+  'championnat d angleterre premier league': 'https://a.espncdn.com/i/leaguelogos/soccer/500/23.png',
+  'premier league angleterre': 'https://a.espncdn.com/i/leaguelogos/soccer/500/23.png',
+  'ligue anglaise': 'https://a.espncdn.com/i/leaguelogos/soccer/500/23.png',
 
   'championship': 'https://upload.wikimedia.org/wikipedia/en/1/15/EFL_Championship.svg',
 
-  'la liga': 'https://upload.wikimedia.org/wikipedia/commons/0/0f/LaLiga_logo_2023.svg',
-  'laliga': 'https://upload.wikimedia.org/wikipedia/commons/0/0f/LaLiga_logo_2023.svg',
-  'liga': 'https://upload.wikimedia.org/wikipedia/commons/0/0f/LaLiga_logo_2023.svg',
+  'la liga': 'https://a.espncdn.com/i/leaguelogos/soccer/500/15.png',
+  'laliga': 'https://a.espncdn.com/i/leaguelogos/soccer/500/15.png',
+  'liga': 'https://a.espncdn.com/i/leaguelogos/soccer/500/15.png',
 
-  'serie a': 'https://upload.wikimedia.org/wikipedia/commons/1/13/Serie_A_logo_2024.svg',
-  'seriea': 'https://upload.wikimedia.org/wikipedia/commons/1/13/Serie_A_logo_2024.svg',
-  'calcio': 'https://upload.wikimedia.org/wikipedia/commons/1/13/Serie_A_logo_2024.svg',
+  'serie a': 'https://a.espncdn.com/i/leaguelogos/soccer/500/12.png',
+  'seriea': 'https://a.espncdn.com/i/leaguelogos/soccer/500/12.png',
+  'calcio': 'https://a.espncdn.com/i/leaguelogos/soccer/500/12.png',
 
-  'bundesliga': 'https://upload.wikimedia.org/wikipedia/commons/e/e5/Bundesliga_logo_%282017%29.svg',
+  'bundesliga': 'https://a.espncdn.com/i/leaguelogos/soccer/500/10.png',
 
   'liga portugal': 'https://upload.wikimedia.org/wikipedia/commons/a/ae/Liga_Portugal_logo.svg',
   'primeira liga': 'https://upload.wikimedia.org/wikipedia/commons/a/ae/Liga_Portugal_logo.svg',
 
   'eredivisie': 'https://upload.wikimedia.org/wikipedia/commons/0/0f/Eredivisie_nieuw_logo.svg',
 
-  'champions league': 'https://upload.wikimedia.org/wikipedia/commons/f/f3/Uefa_champions_league_logo.svg',
-  'ldc': 'https://upload.wikimedia.org/wikipedia/commons/f/f3/Uefa_champions_league_logo.svg',
-  'cl': 'https://upload.wikimedia.org/wikipedia/commons/f/f3/Uefa_champions_league_logo.svg',
-  'uefa champions league': 'https://upload.wikimedia.org/wikipedia/commons/f/f3/Uefa_champions_league_logo.svg',
+  'champions league': 'https://a.espncdn.com/i/leaguelogos/soccer/500/2.png',
+  'ldc': 'https://a.espncdn.com/i/leaguelogos/soccer/500/2.png',
+  'cl': 'https://a.espncdn.com/i/leaguelogos/soccer/500/2.png',
+  'uefa champions league': 'https://a.espncdn.com/i/leaguelogos/soccer/500/2.png',
 
-  'europa league': 'https://upload.wikimedia.org/wikipedia/commons/0/0c/UEFA_Europa_League_logo_%282021-present%29.svg',
-  'uel': 'https://upload.wikimedia.org/wikipedia/commons/0/0c/UEFA_Europa_League_logo_%282021-present%29.svg',
+  'europa league': 'https://a.espncdn.com/i/leaguelogos/soccer/500/2310.png',
+  'uel': 'https://a.espncdn.com/i/leaguelogos/soccer/500/2310.png',
 
   'conference league': 'https://upload.wikimedia.org/wikipedia/commons/d/df/UEFA_Europa_Conference_League_logo.svg',
   'uecl': 'https://upload.wikimedia.org/wikipedia/commons/d/df/UEFA_Europa_Conference_League_logo.svg',
@@ -771,6 +779,268 @@ export const LEAGUE_LOGOS_MAP: Record<string, string> = {
   'super lig': 'https://upload.wikimedia.org/wikipedia/commons/e/e8/S%C3%BCper_Lig_logo.png',
 };
 
+export type CustomSportType = 'foot' | 'basket' | 'tennis' | 'sport_us' | 'autre';
+
+export interface CustomTeamEntry {
+  id: string;
+  name: string;
+  logoUrl: string;
+}
+
+export interface CustomChampionshipEntry {
+  id: string;
+  name: string;
+  sport: CustomSportType;
+  logoUrl: string;
+  teams: CustomTeamEntry[];
+}
+
+export function normalizeDirectLogoUrl(url: string | undefined): string {
+  if (!url) return '';
+  let clean = url.trim();
+  if (!clean) return '';
+  if (clean.includes('dropbox.com')) {
+    if (clean.includes('dl=0')) {
+      clean = clean.replace('dl=0', 'raw=1');
+    } else if (clean.includes('dl=1')) {
+      clean = clean.replace('dl=1', 'raw=1');
+    } else if (!clean.includes('raw=1')) {
+      clean = clean + (clean.includes('?') ? '&raw=1' : '?raw=1');
+    }
+  }
+  return clean;
+}
+
+function toCleanLogoKey(value: string): string {
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9àâäéèêëîïôöûüç]/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function toCleanTeamKey(value: string): string {
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/^fc\s+/, '')
+    .replace(/\s+fc$/, '')
+    .replace(/^as\s+/, '')
+    .replace(/^rc\s+/, '')
+    .trim();
+}
+
+const CUSTOM_CATALOG_KEY = 'betofday_custom_catalog';
+export const LOGOS_BUCKET = 'logos';
+export const LOGO_CATALOG_TABLE = 'logo_catalog';
+export const LOGO_CATALOG_ROW_ID = 'main';
+export const LOGOS_UPDATED_EVENT = 'betofday:logos-updated';
+
+export const SUPABASE_LOGOS_SETUP_SQL = `-- 1) Créer le dossier public "logos" dans Supabase Storage
+insert into storage.buckets (id, name, public)
+values ('logos', 'logos', true)
+on conflict (id) do update set public = true;
+
+-- 2) Autoriser la lecture publique et restreindre l'envoi/suppression à l'admin uniquement
+drop policy if exists "Public read logos" on storage.objects;
+create policy "Public read logos"
+on storage.objects for select
+using (bucket_id = 'logos');
+
+drop policy if exists "Admin upload logos" on storage.objects;
+create policy "Admin upload logos"
+on storage.objects for insert
+to authenticated
+with check (bucket_id = 'logos' and public.is_admin());
+
+drop policy if exists "Admin update logos" on storage.objects;
+create policy "Admin update logos"
+on storage.objects for update
+to authenticated
+using (bucket_id = 'logos' and public.is_admin())
+with check (bucket_id = 'logos' and public.is_admin());
+
+drop policy if exists "Admin delete logos" on storage.objects;
+create policy "Admin delete logos"
+on storage.objects for delete
+to authenticated
+using (bucket_id = 'logos' and public.is_admin());
+
+-- 3) Créer la table partagée du catalogue des championnats & équipes
+create table if not exists public.logo_catalog (
+  id text primary key,
+  catalog jsonb not null default '[]'::jsonb,
+  standalone_teams jsonb not null default '{}'::jsonb,
+  updated_at timestamptz not null default now()
+);
+
+alter table public.logo_catalog enable row level security;
+
+drop policy if exists "Public read logo_catalog" on public.logo_catalog;
+create policy "Public read logo_catalog"
+on public.logo_catalog for select
+using (true);
+
+drop policy if exists "Admin write logo_catalog" on public.logo_catalog;
+create policy "Admin write logo_catalog"
+on public.logo_catalog for all
+to authenticated
+using (public.is_admin())
+with check (public.is_admin());`;
+
+function dispatchLogosUpdated() {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(LOGOS_UPDATED_EVENT));
+  }
+}
+
+export function extractTeamNameFromFilename(filename: string): string {
+  const withoutExt = filename.replace(/\.(svg|png|webp|jpe?g|gif|avif)$/i, '');
+  return withoutExt
+    .replace(/_/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function sanitizeSlug(input: string): string {
+  return input
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '') || 'logo';
+}
+
+function readBlobAsDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('Impossible de lire le fichier image.'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+async function optimizeLogoBlob(file: File, maxDim = 256): Promise<{ blob: Blob; ext: string; contentType: string }> {
+  const isSvg = file.name.toLowerCase().endsWith('.svg') || file.type === 'image/svg+xml';
+  if (isSvg) {
+    return {
+      blob: file,
+      ext: 'svg',
+      contentType: 'image/svg+xml',
+    };
+  }
+
+  const rawExt = (file.name.split('.').pop() || 'png').toLowerCase().replace(/[^a-z0-9]/g, '') || 'png';
+  const defaultType = file.type || (rawExt === 'webp' ? 'image/webp' : rawExt === 'jpg' || rawExt === 'jpeg' ? 'image/jpeg' : 'image/png');
+
+  if (typeof document === 'undefined') {
+    return { blob: file, ext: rawExt, contentType: defaultType };
+  }
+
+  try {
+    const dataUrl = await readBlobAsDataUrl(file);
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('Image load error'));
+      el.src = dataUrl;
+    });
+
+    const largestSide = Math.max(img.width || 0, img.height || 0);
+    if (largestSide <= maxDim && file.size <= 90 * 1024) {
+      return { blob: file, ext: rawExt, contentType: defaultType };
+    }
+
+    const scale = largestSide > maxDim ? maxDim / largestSide : 1;
+    const targetW = Math.max(1, Math.round((img.width || maxDim) * scale));
+    const targetH = Math.max(1, Math.round((img.height || maxDim) * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = targetW;
+    canvas.height = targetH;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return { blob: file, ext: rawExt, contentType: defaultType };
+
+    ctx.clearRect(0, 0, targetW, targetH);
+    ctx.drawImage(img, 0, 0, targetW, targetH);
+
+    const outBlob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob((b) => resolve(b), 'image/png')
+    );
+    if (outBlob && outBlob.size > 0 && outBlob.size < file.size) {
+      return { blob: outBlob, ext: 'png', contentType: 'image/png' };
+    }
+    return { blob: file, ext: rawExt, contentType: defaultType };
+  } catch {
+    return { blob: file, ext: rawExt, contentType: defaultType };
+  }
+}
+
+export async function uploadLogoAssetToSupabase(
+  file: File,
+  folder: 'championships' | 'teams',
+  nameHint: string
+): Promise<{ url: string; storedIn: 'supabase' | 'local'; errorMessage?: string }> {
+  const { blob, ext, contentType } = await optimizeLogoBlob(file, 256);
+
+  if (isSupabaseConfigured()) {
+    try {
+      const safeName = sanitizeSlug(nameHint || extractTeamNameFromFilename(file.name));
+      const uniqueSuffix = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+      const objectPath = `${folder}/${safeName}-${uniqueSuffix}.${ext}`;
+
+      const { error } = await supabase.storage.from(LOGOS_BUCKET).upload(objectPath, blob, {
+        cacheControl: '31536000',
+        contentType,
+        upsert: false,
+      });
+
+      if (!error) {
+        const { data } = supabase.storage.from(LOGOS_BUCKET).getPublicUrl(objectPath);
+        if (data?.publicUrl) {
+          return { url: data.publicUrl, storedIn: 'supabase' };
+        }
+      }
+
+      const fallbackUrl = await readBlobAsDataUrl(blob);
+      return {
+        url: fallbackUrl,
+        storedIn: 'local',
+        errorMessage: error?.message || 'Bucket Supabase Storage « logos » inaccessible.',
+      };
+    } catch (err: any) {
+      const fallbackUrl = await readBlobAsDataUrl(blob);
+      return {
+        url: fallbackUrl,
+        storedIn: 'local',
+        errorMessage: err?.message || 'Erreur lors de l’envoi sur Supabase Storage.',
+      };
+    }
+  }
+
+  const fallbackUrl = await readBlobAsDataUrl(blob);
+  return {
+    url: fallbackUrl,
+    storedIn: 'local',
+    errorMessage: 'Clé VITE_SUPABASE_ANON_KEY absente dans cet aperçu — sauvegardé localement.',
+  };
+}
+
+export async function deleteLogoAssetIfSupabase(url?: string): Promise<void> {
+  if (!url || !isSupabaseConfigured()) return;
+  try {
+    const marker = `/storage/v1/object/public/${LOGOS_BUCKET}/`;
+    const idx = url.indexOf(marker);
+    if (idx === -1) return;
+    const objectPath = decodeURIComponent(url.slice(idx + marker.length).split('?')[0]);
+    if (objectPath) {
+      await supabase.storage.from(LOGOS_BUCKET).remove([objectPath]);
+    }
+  } catch {
+    // Ignore cleanup failures silently
+  }
+}
+
 /**
  * Normalizes input competition/league name and returns a beautiful logo URL if matched.
  */
@@ -778,7 +1048,7 @@ export function getCustomLeagues(): Record<string, string> {
   try {
     const raw = typeof window !== 'undefined' ? localStorage.getItem('betofday_custom_leagues') : null;
     return raw ? JSON.parse(raw) : {};
-  } catch (e) {
+  } catch {
     return {};
   }
 }
@@ -786,13 +1056,11 @@ export function getCustomLeagues(): Record<string, string> {
 export function saveCustomLeague(leagueName: string, logoUrl: string) {
   try {
     const leagues = getCustomLeagues();
-    const clean = leagueName.trim().toLowerCase()
-      .replace(/[^a-z0-9àâäéèêëîïôöûüç]/gi, ' ')
-      .replace(/\s+/g, ' ')
-      .trim();
+    const clean = toCleanLogoKey(leagueName);
     if (!clean) return;
-    leagues[clean] = logoUrl.trim();
-    leagues[leagueName.trim()] = logoUrl.trim(); // store original key too
+    const normalizedUrl = normalizeDirectLogoUrl(logoUrl);
+    leagues[clean] = normalizedUrl;
+    leagues[leagueName.trim()] = normalizedUrl; // store original key too
     localStorage.setItem('betofday_custom_leagues', JSON.stringify(leagues));
   } catch (e) {
     console.error(e);
@@ -802,26 +1070,17 @@ export function saveCustomLeague(leagueName: string, logoUrl: string) {
 export function deleteCustomLeague(leagueName: string) {
   try {
     const leagues = getCustomLeagues();
-    const cleanInput = leagueName.trim().toLowerCase()
-      .replace(/[^a-z0-9àâäéèêëîïôöûüç]/gi, ' ')
-      .replace(/\s+/g, ' ')
-      .trim();
-    
-    // Delete any keys that match the input clean key or the case-insensitive display name
-    const keys = Object.keys(leagues);
-    keys.forEach(k => {
-      const kClean = k.trim().toLowerCase()
-        .replace(/[^a-z0-9àâäéèêëîïôöûüç]/gi, ' ')
-        .replace(/\s+/g, ' ')
-        .trim();
+    const cleanInput = toCleanLogoKey(leagueName);
+    const inputLower = leagueName.trim().toLowerCase();
+
+    Object.keys(leagues).forEach(k => {
+      const kClean = toCleanLogoKey(k);
       const kLower = k.trim().toLowerCase();
-      const inputLower = leagueName.trim().toLowerCase();
-      
       if (kClean === cleanInput || kLower === inputLower || kClean === inputLower || kLower === cleanInput) {
         delete leagues[k];
       }
     });
-    
+
     localStorage.setItem('betofday_custom_leagues', JSON.stringify(leagues));
   } catch (e) {
     console.error(e);
@@ -863,52 +1122,39 @@ const SYNONYM_GROUPS: string[][] = [
 
 export function getLeagueLogoUrl(leagueName: string): string | null {
   if (!leagueName) return null;
-  const clean = leagueName.trim().toLowerCase()
-    .replace(/[^a-z0-9àâäéèêëîïôöûüç]/gi, ' ') // replace punctuation with space
-    .replace(/\s+/g, ' ')                      // normalize spaces
-    .trim();
+  const clean = toCleanLogoKey(leagueName);
 
   // 0. Fetch custom leagues
   const customLeagues = getCustomLeagues();
 
   // Try direct hit on custom leagues
   if (customLeagues[clean]) {
-    return customLeagues[clean];
+    return normalizeDirectLogoUrl(customLeagues[clean]);
   }
 
   // Try standard lowercase key matching
   const customKeys = Object.keys(customLeagues);
   const foundCustomKey = customKeys.find(k => k.trim().toLowerCase() === clean);
   if (foundCustomKey) {
-    return customLeagues[foundCustomKey];
+    return normalizeDirectLogoUrl(customLeagues[foundCustomKey]);
   }
 
   // Find synonym group for 'clean'
-  const assocGroup = SYNONYM_GROUPS.find(group => 
-    group.some(syn => {
-      const synClean = syn.trim().toLowerCase()
-        .replace(/[^a-z0-9àâäéèêëîïôöûüç]/gi, ' ')
-        .replace(/\s+/g, ' ')
-        .trim();
-      return synClean === clean;
-    })
+  const assocGroup = SYNONYM_GROUPS.find(group =>
+    group.some(syn => toCleanLogoKey(syn) === clean)
   );
 
   if (assocGroup) {
-    // If we have an associated group, let's see if the user registered a custom logo for ANY of its synonyms!
     for (const syn of assocGroup) {
-      const synClean = syn.trim().toLowerCase()
-        .replace(/[^a-z0-9àâäéèêëîïôöûüç]/gi, ' ')
-        .replace(/\s+/g, ' ')
-        .trim();
-      
-      // Look up under clean syn or exact syn name
+      const synClean = toCleanLogoKey(syn);
       if (customLeagues[synClean]) {
-        return customLeagues[synClean];
+        return normalizeDirectLogoUrl(customLeagues[synClean]);
       }
-      const foundSynKey = customKeys.find(k => k.trim().toLowerCase() === synClean || k.toLowerCase() === syn.toLowerCase());
+      const foundSynKey = customKeys.find(
+        k => k.trim().toLowerCase() === synClean || k.toLowerCase() === syn.toLowerCase()
+      );
       if (foundSynKey) {
-        return customLeagues[foundSynKey];
+        return normalizeDirectLogoUrl(customLeagues[foundSynKey]);
       }
     }
   }
@@ -918,20 +1164,15 @@ export function getLeagueLogoUrl(leagueName: string): string | null {
     return LEAGUE_LOGOS_MAP[clean];
   }
 
-  // If not direct hit, check synonym groups for a hit in LEAGUE_LOGOS_MAP
   if (assocGroup) {
     for (const syn of assocGroup) {
-      const synClean = syn.trim().toLowerCase()
-        .replace(/[^a-z0-9àâäéèêëîïôöûüç]/gi, ' ')
-        .replace(/\s+/g, ' ')
-        .trim();
+      const synClean = toCleanLogoKey(syn);
       if (LEAGUE_LOGOS_MAP[synClean]) {
         return LEAGUE_LOGOS_MAP[synClean];
       }
     }
   }
 
-  // Fallback to searching all LEAGUE_LOGOS_MAP keys for partial matches
   const keys = Object.keys(LEAGUE_LOGOS_MAP);
   const foundKey = keys.find(k => k === clean || clean.includes(k) || k.includes(clean));
   if (foundKey) {
@@ -968,7 +1209,7 @@ export function getCustomTeams(): Record<string, string> {
   try {
     const raw = typeof window !== 'undefined' ? localStorage.getItem('betofday_custom_teams') : null;
     return raw ? JSON.parse(raw) : {};
-  } catch (e) {
+  } catch {
     return {};
   }
 }
@@ -976,18 +1217,562 @@ export function getCustomTeams(): Record<string, string> {
 export function saveCustomTeam(teamName: string, logoUrl: string) {
   try {
     const teams = getCustomTeams();
-    const clean = teamName.trim().toLowerCase()
-      .replace(/^fc\s+/, '')
-      .replace(/\s+fc$/, '')
-      .replace(/^as\s+/, '')
-      .replace(/^rc\s+/, '')
-      .trim();
+    const clean = toCleanTeamKey(teamName);
     if (!clean) return;
-    teams[clean] = logoUrl.trim();
-    teams[teamName.trim().toLowerCase()] = logoUrl.trim();
+    const normalizedUrl = normalizeDirectLogoUrl(logoUrl);
+    teams[clean] = normalizedUrl;
+    teams[teamName.trim().toLowerCase()] = normalizedUrl;
     localStorage.setItem('betofday_custom_teams', JSON.stringify(teams));
+    dispatchLogosUpdated();
+    void syncLogosToSupabase(undefined, teams);
   } catch (e) {
     console.error(e);
   }
 }
+
+export function deleteCustomTeam(teamName: string) {
+  try {
+    const teams = getCustomTeams();
+    const cleanInput = toCleanTeamKey(teamName);
+    const inputLower = teamName.trim().toLowerCase();
+    const urlsToClean = new Set<string>();
+    Object.keys(teams).forEach(k => {
+      if (toCleanTeamKey(k) === cleanInput || k.trim().toLowerCase() === inputLower) {
+        if (teams[k]) urlsToClean.add(teams[k]);
+        delete teams[k];
+      }
+    });
+    localStorage.setItem('betofday_custom_teams', JSON.stringify(teams));
+    urlsToClean.forEach((u) => {
+      void deleteLogoAssetIfSupabase(u);
+    });
+    dispatchLogosUpdated();
+    void syncLogosToSupabase(undefined, teams);
+  } catch (e) {
+    console.error(e);
+  }
+}
+
+function inferSportFromLeagueName(name: string): CustomSportType {
+  const lower = name.toLowerCase();
+  if (lower.includes('nba') || lower.includes('basket') || lower.includes('euroleague') || lower.includes('acb') || lower.includes('pro a')) {
+    return 'basket';
+  }
+  if (lower.includes('tennis') || lower.includes('atp') || lower.includes('wta') || lower.includes('roland') || lower.includes('wimbledon') || lower.includes('open')) {
+    return 'tennis';
+  }
+  if (lower.includes('nfl') || lower.includes('nhl') || lower.includes('mlb') || lower.includes('ufc') || lower.includes('mma')) {
+    return 'sport_us';
+  }
+  return 'foot';
+}
+
+function saveCatalogRaw(catalog: CustomChampionshipEntry[]) {
+  try {
+    localStorage.setItem(CUSTOM_CATALOG_KEY, JSON.stringify(catalog));
+  } catch (e) {
+    console.error(e);
+  }
+}
+
+function rebuildLegacyLogoMapsFromCatalog(
+  catalog: CustomChampionshipEntry[],
+  preserveStandalone?: Record<string, string>
+) {
+  try {
+    const nextLeagues: Record<string, string> = {};
+    const existingTeams = preserveStandalone || getCustomTeams();
+
+    // Keep only teams that are NOT inside any catalog championship (standalone quick-added teams)
+    const catalogTeamKeys = new Set<string>();
+    catalog.forEach((champ) => {
+      champ.teams.forEach((t) => {
+        const ck = toCleanTeamKey(t.name);
+        if (ck) catalogTeamKeys.add(ck);
+        catalogTeamKeys.add(t.name.trim().toLowerCase());
+      });
+    });
+
+    const nextTeams: Record<string, string> = {};
+    Object.entries(existingTeams).forEach(([k, url]) => {
+      const ck = toCleanTeamKey(k);
+      const kl = k.trim().toLowerCase();
+      if (!catalogTeamKeys.has(ck) && !catalogTeamKeys.has(kl) && typeof url === 'string' && url) {
+        nextTeams[k] = normalizeDirectLogoUrl(url);
+      }
+    });
+
+    catalog.forEach((champ) => {
+      const cleanChamp = toCleanLogoKey(champ.name);
+      const normChampUrl = normalizeDirectLogoUrl(champ.logoUrl);
+      if (cleanChamp && normChampUrl) {
+        nextLeagues[cleanChamp] = normChampUrl;
+        nextLeagues[champ.name.trim()] = normChampUrl;
+      }
+      champ.teams.forEach((t) => {
+        const cleanTeam = toCleanTeamKey(t.name);
+        const normTeamUrl = normalizeDirectLogoUrl(t.logoUrl);
+        if (cleanTeam && normTeamUrl) {
+          nextTeams[cleanTeam] = normTeamUrl;
+          nextTeams[t.name.trim().toLowerCase()] = normTeamUrl;
+        }
+      });
+    });
+
+    localStorage.setItem('betofday_custom_leagues', JSON.stringify(nextLeagues));
+    localStorage.setItem('betofday_custom_teams', JSON.stringify(nextTeams));
+  } catch (e) {
+    console.error(e);
+  }
+}
+
+function dataUrlToFile(dataUrl: string, baseName: string): File | null {
+  try {
+    const match = dataUrl.match(/^data:([^;]+);base64,(.+)$/);
+    if (!match) return null;
+    const mime = match[1] || 'image/png';
+    const bstr = atob(match[2]);
+    const bytes = new Uint8Array(bstr.length);
+    for (let i = 0; i < bstr.length; i++) {
+      bytes[i] = bstr.charCodeAt(i);
+    }
+    const ext = mime.includes('svg')
+      ? 'svg'
+      : mime.includes('webp')
+      ? 'webp'
+      : mime.includes('jpeg') || mime.includes('jpg')
+      ? 'jpg'
+      : 'png';
+    return new File([bytes], `${sanitizeSlug(baseName)}.${ext}`, { type: mime });
+  } catch {
+    return null;
+  }
+}
+
+export async function migrateLocalLogosToSupabaseStorage(): Promise<{
+  migratedCount: number;
+  remainingLocalCount: number;
+  catalog: CustomChampionshipEntry[];
+  lastError?: string;
+}> {
+  const catalog = getCustomCatalog();
+  if (!isSupabaseConfigured()) {
+    return {
+      migratedCount: 0,
+      remainingLocalCount: 0,
+      catalog,
+      lastError: 'Clé VITE_SUPABASE_ANON_KEY non configurée.',
+    };
+  }
+
+  let migratedCount = 0;
+  let remainingLocalCount = 0;
+  let lastError: string | undefined;
+
+  for (const champ of catalog) {
+    if (champ.logoUrl && champ.logoUrl.startsWith('data:')) {
+      const file = dataUrlToFile(champ.logoUrl, champ.name);
+      if (file) {
+        const res = await uploadLogoAssetToSupabase(file, 'championships', champ.name);
+        if (res.storedIn === 'supabase') {
+          champ.logoUrl = res.url;
+          migratedCount++;
+        } else {
+          remainingLocalCount++;
+          if (res.errorMessage) lastError = res.errorMessage;
+        }
+      }
+    }
+
+    for (const team of champ.teams) {
+      if (team.logoUrl && team.logoUrl.startsWith('data:')) {
+        const file = dataUrlToFile(team.logoUrl, team.name);
+        if (file) {
+          const res = await uploadLogoAssetToSupabase(file, 'teams', team.name);
+          if (res.storedIn === 'supabase') {
+            team.logoUrl = res.url;
+            migratedCount++;
+          } else {
+            remainingLocalCount++;
+            if (res.errorMessage) lastError = res.errorMessage;
+          }
+        }
+      }
+    }
+  }
+
+  if (migratedCount > 0) {
+    saveCatalogRaw(catalog);
+    rebuildLegacyLogoMapsFromCatalog(catalog);
+    dispatchLogosUpdated();
+    const syncRes = await syncLogosToSupabase(catalog);
+    if (!syncRes.ok && syncRes.error) {
+      lastError = syncRes.error;
+    }
+  }
+
+  return { migratedCount, remainingLocalCount, catalog, lastError };
+}
+
+export async function syncLogosToSupabase(
+  catalogOverride?: CustomChampionshipEntry[],
+  standaloneOverride?: Record<string, string>
+): Promise<{ ok: boolean; error?: string }> {
+  if (!isSupabaseConfigured()) {
+    return { ok: false, error: 'Clé VITE_SUPABASE_ANON_KEY absente dans cet environnement.' };
+  }
+  try {
+    const catalog = catalogOverride ?? getCustomCatalog();
+    const standalone = standaloneOverride ?? getCustomTeams();
+    const { error } = await supabase
+      .from(LOGO_CATALOG_TABLE)
+      .upsert(
+        {
+          id: LOGO_CATALOG_ROW_ID,
+          catalog,
+          standalone_teams: standalone,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'id' }
+      );
+    if (error) {
+      return { ok: false, error: error.message };
+    }
+    return { ok: true };
+  } catch (err: any) {
+    return { ok: false, error: err?.message || 'Erreur réseau Supabase.' };
+  }
+}
+
+export async function syncLogosFromSupabase(): Promise<{
+  ok: boolean;
+  catalog: CustomChampionshipEntry[];
+  migratedCount?: number;
+  error?: string;
+}> {
+  let localCatalog = getCustomCatalog();
+  if (!isSupabaseConfigured()) {
+    return { ok: false, catalog: localCatalog, error: 'Clé VITE_SUPABASE_ANON_KEY absente dans cet environnement.' };
+  }
+  try {
+    // First migrate any locally buffered data:image/... logos (uploaded before Supabase key was ready)
+    const hasLocalDataUrls = localCatalog.some(
+      (c) =>
+        (c.logoUrl && c.logoUrl.startsWith('data:')) ||
+        c.teams.some((t) => t.logoUrl && t.logoUrl.startsWith('data:'))
+    );
+    let migratedCount = 0;
+    if (hasLocalDataUrls) {
+      const mig = await migrateLocalLogosToSupabaseStorage();
+      migratedCount = mig.migratedCount;
+      localCatalog = mig.catalog;
+      if (mig.migratedCount > 0 && !mig.lastError) {
+        return { ok: true, catalog: localCatalog, migratedCount };
+      }
+      if (mig.lastError && mig.remainingLocalCount > 0) {
+        return { ok: false, catalog: localCatalog, migratedCount, error: mig.lastError };
+      }
+    }
+
+    const { data, error } = await supabase
+      .from(LOGO_CATALOG_TABLE)
+      .select('catalog, standalone_teams')
+      .eq('id', LOGO_CATALOG_ROW_ID)
+      .maybeSingle();
+
+    if (error) {
+      return { ok: false, catalog: localCatalog, migratedCount, error: error.message };
+    }
+
+    const remoteCatalog = Array.isArray(data?.catalog)
+      ? (data.catalog as CustomChampionshipEntry[])
+      : [];
+    const remoteStandalone =
+      data?.standalone_teams && typeof data.standalone_teams === 'object'
+        ? (data.standalone_teams as Record<string, string>)
+        : undefined;
+
+    if (remoteCatalog.length > 0) {
+      saveCatalogRaw(remoteCatalog);
+      rebuildLegacyLogoMapsFromCatalog(remoteCatalog, remoteStandalone);
+      dispatchLogosUpdated();
+      return { ok: true, catalog: remoteCatalog, migratedCount };
+    }
+
+    // If Supabase row is empty but local browser already has championships, push them once
+    if (localCatalog.length > 0) {
+      const pushRes = await syncLogosToSupabase(localCatalog, getCustomTeams());
+      if (!pushRes.ok) {
+        return { ok: false, catalog: localCatalog, migratedCount, error: pushRes.error };
+      }
+    }
+    return { ok: true, catalog: localCatalog, migratedCount };
+  } catch (err: any) {
+    return { ok: false, catalog: localCatalog, error: err?.message || 'Erreur synchro Supabase.' };
+  }
+}
+
+export function getCustomCatalog(): CustomChampionshipEntry[] {
+  try {
+    if (typeof window === 'undefined') return [];
+    const raw = localStorage.getItem(CUSTOM_CATALOG_KEY);
+    const parsed: CustomChampionshipEntry[] = raw ? JSON.parse(raw) : [];
+
+    // Seed/migrate any custom leagues saved previously into betofday_custom_leagues
+    const legacyLeagues = getCustomLeagues();
+    const seenIds = new Set(parsed.map(c => toCleanLogoKey(c.name)));
+    let migrated = false;
+
+    Object.entries(legacyLeagues).forEach(([key, url]) => {
+      const clean = toCleanLogoKey(key);
+      if (!clean || seenIds.has(clean)) return;
+      seenIds.add(clean);
+      const displayName =
+        key === key.toLowerCase() ? key.charAt(0).toUpperCase() + key.slice(1) : key;
+      parsed.push({
+        id: clean,
+        name: displayName,
+        sport: inferSportFromLeagueName(displayName),
+        logoUrl: normalizeDirectLogoUrl(url),
+        teams: [],
+      });
+      migrated = true;
+    });
+
+    if (migrated) {
+      saveCatalogRaw(parsed);
+    }
+
+    return parsed;
+  } catch {
+    return [];
+  }
+}
+
+export function upsertCustomChampionship(input: {
+  id?: string;
+  name: string;
+  sport: CustomSportType;
+  logoUrl: string;
+}): CustomChampionshipEntry[] {
+  const catalog = getCustomCatalog();
+  const cleanName = input.name.trim();
+  const cleanId = toCleanLogoKey(cleanName);
+  if (!cleanId) return catalog;
+
+  const normalizedUrl = normalizeDirectLogoUrl(input.logoUrl);
+  const targetIdx = catalog.findIndex(
+    c => (input.id && c.id === input.id) || toCleanLogoKey(c.name) === cleanId
+  );
+
+  if (targetIdx !== -1) {
+    const previous = catalog[targetIdx];
+    if (toCleanLogoKey(previous.name) !== cleanId && previous.logoUrl) {
+      deleteCustomLeague(previous.name);
+    }
+    if (previous.logoUrl && previous.logoUrl !== normalizedUrl) {
+      void deleteLogoAssetIfSupabase(previous.logoUrl);
+    }
+    catalog[targetIdx] = {
+      ...previous,
+      id: cleanId,
+      name: cleanName,
+      sport: input.sport,
+      logoUrl: normalizedUrl,
+    };
+  } else {
+    catalog.unshift({
+      id: cleanId,
+      name: cleanName,
+      sport: input.sport,
+      logoUrl: normalizedUrl,
+      teams: [],
+    });
+  }
+
+  saveCatalogRaw(catalog);
+  rebuildLegacyLogoMapsFromCatalog(catalog);
+  dispatchLogosUpdated();
+  void syncLogosToSupabase(catalog);
+  return catalog;
+}
+
+export function deleteCustomChampionship(id: string): CustomChampionshipEntry[] {
+  const catalog = getCustomCatalog();
+  const target = catalog.find(c => c.id === id);
+  const next = catalog.filter(c => c.id !== id);
+  saveCatalogRaw(next);
+
+  if (target) {
+    if (target.logoUrl) {
+      void deleteLogoAssetIfSupabase(target.logoUrl);
+    }
+    target.teams.forEach(t => {
+      if (t.logoUrl) {
+        void deleteLogoAssetIfSupabase(t.logoUrl);
+      }
+    });
+  }
+  rebuildLegacyLogoMapsFromCatalog(next);
+  dispatchLogosUpdated();
+  void syncLogosToSupabase(next);
+  return next;
+}
+
+export function upsertCustomTeamInChampionship(
+  championshipId: string,
+  teamInput: { id?: string; name: string; logoUrl: string }
+): CustomChampionshipEntry[] {
+  const catalog = getCustomCatalog();
+  const cleanTeamName = teamInput.name.trim();
+  if (!cleanTeamName) return catalog;
+
+  const normalizedUrl = normalizeDirectLogoUrl(teamInput.logoUrl);
+  const teamKey = toCleanTeamKey(cleanTeamName);
+
+  const champIdx = catalog.findIndex(c => c.id === championshipId);
+  if (champIdx === -1) return catalog;
+
+  const champ = catalog[champIdx];
+  const existingIdx = champ.teams.findIndex(
+    t => (teamInput.id && t.id === teamInput.id) || toCleanTeamKey(t.name) === teamKey
+  );
+
+  if (existingIdx !== -1) {
+    const prevTeam = champ.teams[existingIdx];
+    if (prevTeam.logoUrl && prevTeam.logoUrl !== normalizedUrl) {
+      void deleteLogoAssetIfSupabase(prevTeam.logoUrl);
+    }
+    champ.teams[existingIdx] = {
+      id: teamKey || prevTeam.id,
+      name: cleanTeamName,
+      logoUrl: normalizedUrl,
+    };
+  } else {
+    champ.teams.push({
+      id: teamKey || `team-${Date.now()}`,
+      name: cleanTeamName,
+      logoUrl: normalizedUrl,
+    });
+  }
+
+  saveCatalogRaw(catalog);
+  rebuildLegacyLogoMapsFromCatalog(catalog);
+  dispatchLogosUpdated();
+  void syncLogosToSupabase(catalog);
+  return [...catalog];
+}
+
+export function upsertCustomTeamsBatchInChampionship(
+  championshipId: string,
+  teamsInput: Array<{ name: string; logoUrl: string }>
+): CustomChampionshipEntry[] {
+  const catalog = getCustomCatalog();
+  const champIdx = catalog.findIndex(c => c.id === championshipId);
+  if (champIdx === -1 || teamsInput.length === 0) return catalog;
+
+  const champ = catalog[champIdx];
+  const nextTeams = [...champ.teams];
+
+  for (const item of teamsInput) {
+    const cleanTeamName = item.name.trim();
+    const normalizedUrl = normalizeDirectLogoUrl(item.logoUrl);
+    if (!cleanTeamName || !normalizedUrl) continue;
+
+    const teamKey = toCleanTeamKey(cleanTeamName);
+    const existingIdx = nextTeams.findIndex(
+      t =>
+        (teamKey && toCleanTeamKey(t.name) === teamKey) ||
+        t.name.trim().toLowerCase() === cleanTeamName.toLowerCase()
+    );
+
+    if (existingIdx !== -1) {
+      const prevTeam = nextTeams[existingIdx];
+      if (prevTeam.logoUrl && prevTeam.logoUrl !== normalizedUrl) {
+        void deleteLogoAssetIfSupabase(prevTeam.logoUrl);
+      }
+      nextTeams[existingIdx] = {
+        id: teamKey || prevTeam.id,
+        name: cleanTeamName,
+        logoUrl: normalizedUrl,
+      };
+    } else {
+      nextTeams.push({
+        id: teamKey || `team-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        name: cleanTeamName,
+        logoUrl: normalizedUrl,
+      });
+    }
+  }
+
+  catalog[champIdx] = {
+    ...champ,
+    teams: nextTeams,
+  };
+
+  saveCatalogRaw(catalog);
+  rebuildLegacyLogoMapsFromCatalog(catalog);
+  dispatchLogosUpdated();
+  void syncLogosToSupabase(catalog);
+  return [...catalog];
+}
+
+export function deleteCustomTeamFromChampionship(
+  championshipId: string,
+  teamId: string
+): CustomChampionshipEntry[] {
+  const catalog = getCustomCatalog();
+  const champIdx = catalog.findIndex(c => c.id === championshipId);
+  if (champIdx === -1) return catalog;
+
+  const targetTeam = catalog[champIdx].teams.find(t => t.id === teamId);
+  catalog[champIdx] = {
+    ...catalog[champIdx],
+    teams: catalog[champIdx].teams.filter(t => t.id !== teamId),
+  };
+
+  saveCatalogRaw(catalog);
+  if (targetTeam?.logoUrl) {
+    void deleteLogoAssetIfSupabase(targetTeam.logoUrl);
+  }
+  rebuildLegacyLogoMapsFromCatalog(catalog);
+  dispatchLogosUpdated();
+  void syncLogosToSupabase(catalog);
+  return [...catalog];
+}
+
+export function getAllTeamsForChampionship(championshipName: string, baseTeams: string[] = []): string[] {
+  const cleanChamp = toCleanLogoKey(championshipName);
+  const catalog = getCustomCatalog();
+  const customChamp = catalog.find(c => toCleanLogoKey(c.name) === cleanChamp);
+  const customNames = customChamp ? customChamp.teams.map(t => t.name.trim()).filter(Boolean) : [];
+
+  const merged: string[] = [];
+  const seen = new Set<string>();
+
+  // If the user configured a full custom team roster (>= 6 teams) or there is no built-in list,
+  // use only their abbreviated custom teams instead of mixing long GitHub team names.
+  if (customNames.length >= 6 || (customNames.length > 0 && baseTeams.length === 0)) {
+    customNames.forEach(name => {
+      const key = name.toLowerCase();
+      if (key && !seen.has(key)) {
+        seen.add(key);
+        merged.push(name);
+      }
+    });
+    return merged.sort((a, b) => a.localeCompare(b, 'fr'));
+  }
+
+  // Otherwise put any custom-added teams first, followed by built-in GitHub teams
+  [...customNames, ...baseTeams].forEach(name => {
+    const clean = name.trim();
+    const key = clean.toLowerCase();
+    if (key && !seen.has(key)) {
+      seen.add(key);
+      merged.push(clean);
+    }
+  });
+  return merged;
+}
+
 
