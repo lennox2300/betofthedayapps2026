@@ -20,6 +20,8 @@ import {
   loadSuperBankerArchives,
 } from '../utils/superBankerArchive';
 import { formatEuroSigned } from '../utils/pickDisplay';
+import { DB_UPDATED_EVENT } from '../utils/supabaseSync';
+import { triggerAutoPushForSuperBanker } from '../utils/pushNotifications';
 import {
   Check,
   Edit3,
@@ -91,7 +93,13 @@ export const AdminSuperBankerTab: React.FC<{ onChangeCount?: (activeCount: numbe
   useEffect(() => {
     refreshItems();
     const timer = window.setInterval(() => setNowMs(Date.now()), 20000);
-    return () => window.clearInterval(timer);
+    window.addEventListener(DB_UPDATED_EVENT, refreshItems);
+    window.addEventListener('betofday:super-banker-updated', refreshItems);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener(DB_UPDATED_EVENT, refreshItems);
+      window.removeEventListener('betofday:super-banker-updated', refreshItems);
+    };
   }, []);
 
   const activeItemsList = items.filter(
@@ -213,6 +221,7 @@ export const AdminSuperBankerTab: React.FC<{ onChangeCount?: (activeCount: numbe
     };
 
     dbStore.saveSuperBankerItem(newItem, { deactivateOthers: false });
+    triggerAutoPushForSuperBanker(newItem);
     refreshItems();
 
     setTitle('');

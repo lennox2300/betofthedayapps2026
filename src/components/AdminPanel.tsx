@@ -25,6 +25,12 @@ import { compressScreenshotFile } from '../utils/superBankerUtils';
 import { SiteIdentityPanel } from './SiteIdentityPanel';
 import { UsSportIcon } from './UsSportIcon';
 import { FooterPageKey } from '../utils/siteBranding';
+import { DB_UPDATED_EVENT } from '../utils/supabaseSync';
+import {
+  sendPushNotification,
+  triggerAutoPushForBroadcast,
+  triggerAutoPushForPick,
+} from '../utils/pushNotifications';
 
 // Helper to convert Dropbox URLs for direct stream playing
 function getDirectMediaUrl(url: string | undefined): string | undefined {
@@ -335,6 +341,8 @@ export default function AdminPanel({ sessionUser, onLogout, onSelectPage }: Admi
   const [pushTarget, setPushTarget] = useState<'all' | 'vip' | 'free'>('all');
   const [pushSending, setPushSending] = useState(false);
   const [pushSuccess, setPushSuccess] = useState<string | null>(null);
+  const [pushError, setPushError] = useState<string | null>(null);
+  const [pushConfigSavedMsg, setPushConfigSavedMsg] = useState<string | null>(null);
   const [activeGatewayTab, setActiveGatewayTab] = useState<'stripe' | 'paypal'>('stripe');
   const [openedAdAccordion, setOpenedAdAccordion] = useState<string | null>('banners');
   
@@ -756,6 +764,15 @@ const autoAbbreviateTeam = (name: string): string => {
 
   useEffect(() => {
     refreshAdminData();
+    const handleDbUpdated = () => {
+      refreshAdminData();
+      setNotifications(dbStore.getNotificationsConfig());
+      setContactEmail(dbStore.getContactEmail());
+    };
+    window.addEventListener(DB_UPDATED_EVENT, handleDbUpdated);
+    return () => {
+      window.removeEventListener(DB_UPDATED_EVENT, handleDbUpdated);
+    };
   }, []);
 
   useEffect(() => {
@@ -923,6 +940,7 @@ const autoAbbreviateTeam = (name: string): string => {
     };
 
     dbStore.savePick(pickObj);
+    triggerAutoPushForPick(pickObj, agents.find((a) => a.id === pickObj.agentId));
     
     // Reset fields
     setNewPickMatch('');
@@ -1113,6 +1131,9 @@ const autoAbbreviateTeam = (name: string): string => {
     };
 
     dbStore.saveBroadcast(bObj);
+    if (!editingBroadcastId) {
+      triggerAutoPushForBroadcast(bObj);
+    }
 
     // Reset fields
     setNewBroadcastTitle('');
@@ -4537,32 +4558,21 @@ const autoAbbreviateTeam = (name: string): string => {
                     <div>
                       <label className="block text-[10px] text-gray-400 uppercase tracking-wider mb-1 font-mono">ID de l'application OneSignal (App ID) :</label>
                       <input
-                        type="password"
+                        type="text"
                         value={notifications.oneSignal.appId}
                         onChange={(e) => setNotifications({
                           ...notifications,
                           oneSignal: { ...notifications.oneSignal, appId: e.target.value }
                         })}
-                        onMouseEnter={(e) => { e.currentTarget.type = 'text'; }}
-                        onMouseLeave={(e) => { e.currentTarget.type = 'password'; }}
                         placeholder="ex: h77d9fde-093a-4422-..."
                         className="w-full text-xs bg-[#111] border border-[#333] rounded px-3 py-2 text-white focus:outline-none focus:border-[#f7c600] font-mono"
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] text-gray-400 uppercase tracking-wider mb-1 font-mono">Clé d'API REST de l'application (REST API Key) :</label>
-                      <input
-                        type="password"
-                        value={notifications.oneSignal.restApiKey}
-                        onChange={(e) => setNotifications({
-                          ...notifications,
-                          oneSignal: { ...notifications.oneSignal, restApiKey: e.target.value }
-                        })}
-                        onMouseEnter={(e) => { e.currentTarget.type = 'text'; }}
-                        onMouseLeave={(e) => { e.currentTarget.type = 'password'; }}
-                        placeholder="ex: ZmVkYzg0YzItNmE0NS00..."
-                        className="w-full text-xs bg-[#111] border border-[#333] rounded px-3 py-2 text-white focus:outline-none focus:border-[#f7c600] font-mono"
-                      />
+                      <label className="block text-[10px] text-gray-400 uppercase tracking-wider mb-1 font-mono">Clé REST API (Sécurisée côté serveur) :</label>
+                      <div className="w-full text-[10.5px] bg-[#0c1410] border border-[#126e51]/60 rounded px-3 py-2 text-[#86efac] font-mono leading-snug">
+                        🔒 Configurez <strong className="text-white">ONESIGNAL_APP_ID</strong> et <strong className="text-white">ONESIGNAL_REST_API_KEY</strong> dans Netlify → Environment variables (case Secret cochée).
+                      </div>
                     </div>
                     <div>
                       <label className="block text-[10px] text-gray-400 uppercase tracking-wider mb-1 font-mono">ID Safari Web Push (Safari Web ID) / Optionnel :</label>
@@ -4581,9 +4591,11 @@ const autoAbbreviateTeam = (name: string): string => {
 
                   <div className="flex items-center justify-between bg-black/40 border border-[#222] p-3 rounded">
                     <div>
-                      <span className="block text-[10px] text-gray-400 font-mono uppercase tracking-wider">État d'Environnement Push</span>
+                      <span className="block text-[10px] text-gray-400 font-mono uppercase tracking-wider">État d'Environnement Auto-Push</span>
                       <span className="text-[11.5px] font-bold text-white font-mono mt-0.5">
-                        {notifications.oneSignal.isProduction ? 'LIVE PRODUCTION' : 'ENVOIS DE SIMULATION INTERNE'}
+                        {notifications.oneSignal.isProduction
+                          ? 'LIVE PRODUCTION (AUTO-PUSH ACTIF)'
+                          : 'MODE VEILLE (AUTO-PUSH DÉSACTIVÉ)'}
                       </span>
                     </div>
                     <button
@@ -4598,12 +4610,20 @@ const autoAbbreviateTeam = (name: string): string => {
                     </button>
                   </div>
 
+                  {pushConfigSavedMsg && (
+                    <div className="p-3 bg-green-500/10 border border-green-500/30 text-green-400 text-xs font-mono rounded flex items-center gap-2">
+                      <Check size={14} />
+                      <span>{pushConfigSavedMsg}</span>
+                    </div>
+                  )}
+
                   <div className="flex justify-end">
                     <button
                       type="button"
                       onClick={() => {
                         dbStore.saveNotificationsConfig(notifications);
-                        alert("⚙️ Clés de configuration de l'API OneSignal enregistrées.");
+                        setPushConfigSavedMsg("Configuration OneSignal enregistrée et synchronisée avec Supabase.");
+                        window.setTimeout(() => setPushConfigSavedMsg(null), 5000);
                       }}
                       className="bg-[#f7c600] hover:bg-[#ffdf00] text-black font-mono font-bold text-xs uppercase px-5 py-2.5 rounded shadow transition-all block cursor-pointer"
                     >
@@ -4640,7 +4660,7 @@ const autoAbbreviateTeam = (name: string): string => {
                         type="text"
                         value={pushRedirection}
                         onChange={(e) => setPushRedirection(e.target.value)}
-                        placeholder="ex: /vip ou externe https://..."
+                        placeholder="ex: / ou externe https://..."
                         className="w-full text-xs bg-black border border-[#222] rounded px-3 py-2 text-white focus:outline-none focus:border-[#f7c600] font-mono"
                       />
                     </div>
@@ -4675,14 +4695,25 @@ const autoAbbreviateTeam = (name: string): string => {
                       <button
                         type="button"
                         disabled={pushSending || !pushTitle || !pushMessage}
-                        onClick={() => {
+                        onClick={async () => {
                           setPushSending(true);
                           setPushSuccess(null);
-                          setTimeout(() => {
-                            setPushSending(false);
-                            const activeCount = pushTarget === 'all' ? (stats.totalMembers + 184) : pushTarget === 'vip' ? stats.activeMembers : (stats.totalMembers - stats.activeMembers + 184);
-                            setPushSuccess(`Succès: L'alerte push "${pushTitle}" a été transmise avec succès à ${activeCount} appareils.`);
-                          }, 1500);
+                          setPushError(null);
+                          const res = await sendPushNotification({
+                            title: pushTitle,
+                            message: pushMessage,
+                            url: pushRedirection,
+                            segment: pushTarget,
+                          });
+                          setPushSending(false);
+                          if (res.ok) {
+                            const count = res.recipients ?? 0;
+                            setPushSuccess(
+                              `Succès : Notification Push « ${pushTitle} » transmise via OneSignal (${count} destinataire${count > 1 ? 's' : ''}).`
+                            );
+                          } else {
+                            setPushError(res.error || "Échec de l'envoi de la notification Push.");
+                          }
                         }}
                         className={`w-full font-mono font-bold text-xs uppercase px-5 py-3 rounded transition-all flex items-center justify-center gap-2 cursor-pointer ${pushSending ? 'bg-zinc-800 text-gray-500' : 'bg-[#f7c600] hover:bg-[#ffdf00] text-black shadow'}`}
                       >
@@ -4704,6 +4735,13 @@ const autoAbbreviateTeam = (name: string): string => {
                     <div className="p-4 bg-green-500/10 border border-green-500/30 text-green-400 text-xs font-mono rounded flex items-center gap-2 animate-fadeIn">
                       <Check size={16} />
                       <span>{pushSuccess}</span>
+                    </div>
+                  )}
+
+                  {pushError && (
+                    <div className="p-4 bg-red-500/10 border border-red-500/30 text-red-400 text-xs font-mono rounded flex items-center gap-2 animate-fadeIn">
+                      <AlertCircle size={16} />
+                      <span>{pushError}</span>
                     </div>
                   )}
                 </div>
@@ -4821,7 +4859,8 @@ const autoAbbreviateTeam = (name: string): string => {
                     type="button"
                     onClick={() => {
                       dbStore.saveNotificationsConfig(notifications);
-                      alert("📢 Gabarits d'alertes automatiques et filtres push enregistrés.");
+                      setPushConfigSavedMsg("Gabarits d'alertes automatiques enregistrés et synchronisés.");
+                      window.setTimeout(() => setPushConfigSavedMsg(null), 5000);
                     }}
                     className="bg-[#f7c600] hover:bg-[#ffdf00] text-black font-mono font-bold text-xs uppercase px-6 py-2.5 rounded shadow transition-all block cursor-pointer"
                   >

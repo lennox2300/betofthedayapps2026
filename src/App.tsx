@@ -12,6 +12,8 @@ import { MentionsLegales, CGU, Confidentialite, FAQsPage, AboutPage, ContactPage
 import { Shield, Key, AlertCircle, X, Check, Lock } from 'lucide-react';
 import { supabase, signInWithGoogle, signOutFromSupabase, isSupabaseConfigured } from './utils/supabaseClient';
 import { syncLogosFromSupabase } from './utils/logoUtils';
+import { DB_UPDATED_EVENT, subscribeToRealtimeUpdates, syncAllFromSupabase } from './utils/supabaseSync';
+import { initOneSignalIfConfigured } from './utils/pushNotifications';
 import {
   FOOTER_PAGE_PATHS,
   FooterPageKey,
@@ -111,6 +113,9 @@ export default function App() {
       if (!resolveFooterPageFromPath(window.location.pathname)) {
         setCurrentView('admin');
       }
+      if (isSupabaseConfigured()) {
+        void syncAllFromSupabase();
+      }
       return;
     }
 
@@ -121,7 +126,7 @@ export default function App() {
         const { data } = await supabase
           .from('members')
           .select('*')
-          .eq('email', userEmail)
+          .ilike('email', userEmail)
           .maybeSingle();
         if (data) {
           member = {
@@ -165,20 +170,23 @@ export default function App() {
         status: 'pending_approval',
         expirationDate: null,
       };
-      dbStore.saveMember(member);
+      dbStore.saveMember(member, { skipCloudSync: isSupabaseConfigured() });
       if (isSupabaseConfigured()) {
         try {
-          await supabase.from('members').insert({
-            id: member.id,
-            first_name: member.firstName,
-            last_name: member.lastName,
-            email: member.email,
-            join_date: member.joinDate,
-            duration: member.duration,
-            status: 'pending_approval',
-            expiration_date: null,
-            is_tipster: false,
-          });
+          await supabase.from('members').upsert(
+            {
+              id: member.id,
+              first_name: member.firstName,
+              last_name: member.lastName,
+              email: member.email,
+              join_date: member.joinDate,
+              duration: member.duration,
+              status: 'pending_approval',
+              expiration_date: null,
+              is_tipster: false,
+            },
+            { onConflict: 'email', ignoreDuplicates: true }
+          );
         } catch {
           // ignored if already exists
         }
@@ -187,13 +195,22 @@ export default function App() {
 
     if (member.status === 'pending_approval') {
       setSessionUser(null);
-      setLoginError("🔒 Votre compte est enregistré et en attente d'approbation par l'administrateur.");
+      setLoginSuccess('');
+      setLoginError(
+        `⏳ Votre compte Google (${userEmail}) est bien enregistré et en attente d'approbation par l'administrateur.`
+      );
+      setShowRegisterModal(false);
+      setShowLoginModal(true);
+      await signOutFromSupabase();
       return;
     }
 
     setSessionUser(member);
     setShowLoginModal(false);
     setShowRegisterModal(false);
+    if (isSupabaseConfigured()) {
+      void syncAllFromSupabase();
+    }
 
     if (member.isTipster && member.status === 'active') {
       setReturnView('admin');
@@ -229,14 +246,51 @@ export default function App() {
     }
   };
 
-  // Initialize DB data once & sync branding/logos from Supabase
+  // Initialize DB data once & sync branding/logos/data from Supabase + Realtime + OneSignal
   useEffect(() => {
     dbStore.init();
     applyDocumentBranding(getSiteConfig());
+    initOneSignalIfConfigured();
+
+    if (typeof window !== 'undefined') {
+      const searchParams = new URLSearchParams(window.location.search);
+      const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+      const oauthErrDesc = searchParams.get('error_description') || hashParams.get('error_description');
+      const oauthErr = searchParams.get('error') || hashParams.get('error');
+      if (oauthErrDesc || oauthErr) {
+        setLoginError(`Erreur connexion Google : ${oauthErrDesc || oauthErr}`);
+        setShowLoginModal(true);
+        window.history.replaceState({}, '', window.location.pathname || '/');
+      }
+    }
+
+    let unsubscribeRealtime = () => {};
     if (isSupabaseConfigured()) {
       void syncLogosFromSupabase();
       void syncSiteConfigFromSupabase();
+      void syncAllFromSupabase().then(() => {
+        initOneSignalIfConfigured();
+      });
+      unsubscribeRealtime = subscribeToRealtimeUpdates();
     }
+
+    const handleDbUpdated = () => {
+      initOneSignalIfConfigured();
+      setSessionUser((prev) => {
+        if (!prev || prev.email.toLowerCase() === ADMIN_EMAIL) return prev;
+        const fresh = dbStore.getMembers().find((m) => m.email.toLowerCase() === prev.email.toLowerCase());
+        if (!fresh) return prev;
+        if (
+          fresh.status !== prev.status ||
+          fresh.expirationDate !== prev.expirationDate ||
+          fresh.isTipster !== prev.isTipster
+        ) {
+          return fresh;
+        }
+        return prev;
+      });
+    };
+    window.addEventListener(DB_UPDATED_EVENT, handleDbUpdated);
 
     const initialFooterPage =
       typeof window !== 'undefined' ? resolveFooterPageFromPath(window.location.pathname) : null;
@@ -309,12 +363,16 @@ export default function App() {
 
       return () => {
         window.removeEventListener('popstate', handlePopState);
+        window.removeEventListener(DB_UPDATED_EVENT, handleDbUpdated);
+        unsubscribeRealtime();
         subscription.unsubscribe();
       };
     }
 
     return () => {
       window.removeEventListener('popstate', handlePopState);
+      window.removeEventListener(DB_UPDATED_EVENT, handleDbUpdated);
+      unsubscribeRealtime();
     };
   }, []);
 
@@ -581,7 +639,7 @@ export default function App() {
       }
     }
 
-    dbStore.saveMember(newMember);
+    dbStore.saveMember(newMember, { skipCloudSync: isSupabaseConfigured() });
 
     setRegSuccessMsg(
       "Votre demande d'accès VIP a bien été prise en compte. Un administrateur activera votre compte sous 24 heures."

@@ -8,6 +8,30 @@ import {
   saveSuperBankerArchives,
 } from './superBankerArchive';
 
+import {
+  DB_UPDATED_EVENT,
+  clearAllPicksInSupabase,
+  deleteBroadcastFromSupabase,
+  deleteMemberFromSupabase,
+  deletePickFromSupabase,
+  deleteSuperBankerFromSupabase,
+  pushAgentToSupabase,
+  pushAppConfigToSupabase,
+  pushBroadcastToSupabase,
+  pushMemberToSupabase,
+  pushNotificationsPublicToSupabase,
+  pushPickToSupabase,
+  registerRecomputeStatsCallback,
+  syncSuperBankersListToSupabase,
+} from './supabaseSync';
+import { initOneSignalIfConfigured } from './pushNotifications';
+
+function dispatchDbUpdated() {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(DB_UPDATED_EVENT));
+  }
+}
+
 // Constants for initial generation
 const START_DATE_MS = new Date().getTime() - 90 * 24 * 60 * 60 * 1000; // 90 days ago
 
@@ -715,7 +739,7 @@ export const dbStore = {
   // Initialize
   init: () => {
     initializeLocalStorage();
-    dbStore.recomputeAgentStats();
+    dbStore.recomputeAgentStats(false);
     dbStore.refreshMembersStatus(); // auto updates membership alerts
   },
 
@@ -758,6 +782,8 @@ export const dbStore = {
     if (index !== -1) {
       agents[index] = updatedAgent;
       localStorage.setItem('betofday_agents', JSON.stringify(agents));
+      void pushAgentToSupabase(updatedAgent);
+      dispatchDbUpdated();
     }
   },
 
@@ -786,21 +812,28 @@ export const dbStore = {
       picks.unshift(pick); // Prepend new pick
     }
     localStorage.setItem('betofday_picks_v3', JSON.stringify(picks));
-    dbStore.recomputeAgentStats();
+    dbStore.recomputeAgentStats(true);
+    void pushPickToSupabase(pick);
+    dispatchDbUpdated();
   },
 
   deletePick: (id: string) => {
     const picks = dbStore.getPicks();
     const filtered = picks.filter(p => p.id !== id);
     localStorage.setItem('betofday_picks_v3', JSON.stringify(filtered));
-    dbStore.recomputeAgentStats();
+    dbStore.recomputeAgentStats(true);
+    void deletePickFromSupabase(id);
+    dispatchDbUpdated();
   },
 
   clearAllPicks: () => {
     localStorage.setItem('betofday_picks_v4_seeded', 'true');
     localStorage.setItem('betofday_picks_v3', JSON.stringify([]));
     clearSeasonArchives();
-    dbStore.recomputeAgentStats();
+    dbStore.recomputeAgentStats(true);
+    void clearAllPicksInSupabase();
+    void pushAppConfigToSupabase('season_archives', {});
+    dispatchDbUpdated();
   },
 
   resetDemoPicks: () => {
@@ -809,6 +842,7 @@ export const dbStore = {
     localStorage.removeItem('betofday_agents');
     clearSeasonArchives();
     dbStore.init();
+    dispatchDbUpdated();
   },
 
   // MEMBERS
@@ -829,7 +863,7 @@ export const dbStore = {
     return checked;
   },
 
-  saveMember: (member: Member) => {
+  saveMember: (member: Member, options?: { skipCloudSync?: boolean }) => {
     const members = dbStore.getMembers();
     const index = members.findIndex(m => m.id === member.id);
     if (index !== -1) {
@@ -838,12 +872,18 @@ export const dbStore = {
       members.unshift(member);
     }
     localStorage.setItem('betofday_members', JSON.stringify(members));
+    if (!options?.skipCloudSync) {
+      void pushMemberToSupabase(member);
+    }
+    dispatchDbUpdated();
   },
 
   deleteMember: (id: string) => {
     const members = dbStore.getMembers();
     const filtered = members.filter(m => m.id !== id);
     localStorage.setItem('betofday_members', JSON.stringify(filtered));
+    void deleteMemberFromSupabase(id);
+    dispatchDbUpdated();
   },
 
   // CHAT
@@ -865,7 +905,7 @@ export const dbStore = {
   },
 
   // DYNAMIC CALCULATORS
-  recomputeAgentStats: () => {
+  recomputeAgentStats: (syncToCloud = false) => {
     const picks = dbStore.getPicks();
     const agents = dbStore.getAgents();
 
@@ -935,6 +975,11 @@ export const dbStore = {
     });
 
     localStorage.setItem('betofday_agents', JSON.stringify(updatedAgents));
+    if (syncToCloud) {
+      updatedAgents.forEach((ag) => {
+        void pushAgentToSupabase(ag);
+      });
+    }
   },
 
   // BROADCASTS FEATURE
@@ -960,12 +1005,16 @@ export const dbStore = {
       broadcasts.unshift(broadcast);
     }
     localStorage.setItem('betofday_broadcasts', JSON.stringify(broadcasts));
+    void pushBroadcastToSupabase(broadcast);
+    dispatchDbUpdated();
   },
 
   deleteBroadcast: (id: string) => {
     const broadcasts = dbStore.getBroadcasts();
     const filtered = broadcasts.filter(b => b.id !== id);
     localStorage.setItem('betofday_broadcasts', JSON.stringify(filtered));
+    void deleteBroadcastFromSupabase(id);
+    dispatchDbUpdated();
   },
 
   // GET ENGINE FOR BANKROLL CHART
@@ -1092,6 +1141,8 @@ export const dbStore = {
 
   saveAdsConfig: (config: AdsConfig) => {
     localStorage.setItem('betofday_ads', JSON.stringify(config));
+    void pushAppConfigToSupabase('ads', config);
+    dispatchDbUpdated();
   },
 
   // NOTIFICATIONS CONFIG
@@ -1101,7 +1152,17 @@ export const dbStore = {
   },
 
   saveNotificationsConfig: (config: NotificationsConfig) => {
-    localStorage.setItem('betofday_notifications', JSON.stringify(config));
+    const sanitized: NotificationsConfig = {
+      ...config,
+      oneSignal: {
+        ...config.oneSignal,
+        restApiKey: '', // REST API Key is kept exclusively in server-side Netlify env vars
+      },
+    };
+    localStorage.setItem('betofday_notifications', JSON.stringify(sanitized));
+    void pushNotificationsPublicToSupabase(sanitized);
+    initOneSignalIfConfigured();
+    dispatchDbUpdated();
   },
 
   // CONTACT EMAIL
@@ -1111,6 +1172,8 @@ export const dbStore = {
 
   saveContactEmail: (email: string) => {
     localStorage.setItem('betofday_contact_email', email);
+    void pushAppConfigToSupabase('contact_email', email);
+    dispatchDbUpdated();
   },
 
   // VIP OUVERT (PORTES OUVERTES TEMPORAIRES)
@@ -1132,6 +1195,8 @@ export const dbStore = {
 
   saveVipOpenConfig: (config: VipOpenConfig) => {
     localStorage.setItem('betofday_vip_open', JSON.stringify(config));
+    void pushAppConfigToSupabase('vip_open', config);
+    dispatchDbUpdated();
   },
 
   isVipOpenActive: (): boolean => {
@@ -1222,9 +1287,11 @@ export const dbStore = {
     }
 
     localStorage.setItem('betofday_super_banker_v1', JSON.stringify(base));
+    void syncSuperBankersListToSupabase(base);
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('betofday:super-banker-updated'));
     }
+    dispatchDbUpdated();
   },
 
   deactivateAllSuperBankers: () => {
@@ -1239,9 +1306,11 @@ export const dbStore = {
         : item
     );
     localStorage.setItem('betofday_super_banker_v1', JSON.stringify(updated));
+    void syncSuperBankersListToSupabase(updated);
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('betofday:super-banker-updated'));
     }
+    dispatchDbUpdated();
   },
 
   deleteSuperBankerItem: (id: string) => {
@@ -1252,9 +1321,11 @@ export const dbStore = {
     }
     const filtered = items.filter((item) => item.id !== id);
     localStorage.setItem('betofday_super_banker_v1', JSON.stringify(filtered));
+    void deleteSuperBankerFromSupabase(id, filtered);
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('betofday:super-banker-updated'));
     }
+    dispatchDbUpdated();
   },
 
   purgeArchivedSuperBankers: (): number => {
@@ -1265,15 +1336,22 @@ export const dbStore = {
       if (archiveSuperBankerItemsIntoStore(toRemove, store)) {
         saveSuperBankerArchives(store);
       }
+      void pushAppConfigToSupabase('superbanker_archives', store);
       toRemove.forEach((item) => {
         void deleteSuperBankerImageIfSupabase(item.imageUrl);
       });
     }
     const remaining = items.filter((item) => item.isActive);
     localStorage.setItem('betofday_super_banker_v1', JSON.stringify(remaining));
+    if (toRemove.length > 0) {
+      void Promise.all(toRemove.map((r) => deleteSuperBankerFromSupabase(r.id, remaining)));
+    }
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('betofday:super-banker-updated'));
     }
+    dispatchDbUpdated();
     return toRemove.length;
   }
 };
+
+registerRecomputeStatsCallback(() => dbStore.recomputeAgentStats(false));

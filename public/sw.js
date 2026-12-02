@@ -28,8 +28,15 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  // Ne jamais mettre en cache les appels API ou le SW lui-même
-  if (url.pathname === '/sw.js' || url.pathname.startsWith('/api/')) return;
+  // Ne jamais mettre en cache les appels API, Netlify Functions ou les Service Workers
+  if (
+    url.pathname === '/sw.js' ||
+    url.pathname === '/OneSignalSDKWorker.js' ||
+    url.pathname.startsWith('/api/') ||
+    url.pathname.startsWith('/.netlify/')
+  ) {
+    return;
+  }
 
   if (request.mode === 'navigate') {
     event.respondWith(

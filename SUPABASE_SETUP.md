@@ -75,16 +75,26 @@ CREATE TABLE IF NOT EXISTS picks (
     bet_type TEXT NOT NULL,
     odds NUMERIC NOT NULL,
     stake_units INTEGER NOT NULL,
-    status TEXT NOT NULL CHECK (status IN ('pending', 'win', 'loss')),
+    status TEXT NOT NULL CHECK (status IN ('pending', 'win', 'loss', 'won', 'lost', 'void', 'refunded')),
     analysis TEXT,
     date_time TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     is_public BOOLEAN DEFAULT FALSE,
     sport TEXT NOT NULL,
-    pick_type TEXT NOT NULL CHECK (pick_type IN ('simple', 'combiné')),
+    pick_type TEXT NOT NULL CHECK (pick_type IN ('simple', 'combiné', 'perso')),
     league TEXT,
     selections JSONB DEFAULT '[]'::jsonb, -- contient les sélections pour les combinés
-    score TEXT
+    score TEXT,
+    image_url TEXT,
+    ticket_title TEXT
 );
+
+-- Mise à jour non destructive si la table picks existe déjà
+ALTER TABLE public.picks ADD COLUMN IF NOT EXISTS image_url TEXT;
+ALTER TABLE public.picks ADD COLUMN IF NOT EXISTS ticket_title TEXT;
+ALTER TABLE public.picks DROP CONSTRAINT IF EXISTS picks_status_check;
+ALTER TABLE public.picks ADD CONSTRAINT picks_status_check CHECK (status IN ('pending', 'win', 'loss', 'won', 'lost', 'void', 'refunded'));
+ALTER TABLE public.picks DROP CONSTRAINT IF EXISTS picks_pick_type_check;
+ALTER TABLE public.picks ADD CONSTRAINT picks_pick_type_check CHECK (pick_type IN ('simple', 'combiné', 'perso'));
 
 -- =====================================================================
 -- 4. TABLE : broadcasts (Canal Telegram / Infos)
@@ -122,15 +132,27 @@ CREATE TABLE IF NOT EXISTS chat_messages (
 CREATE TABLE IF NOT EXISTS super_bankers (
     id TEXT PRIMARY KEY,
     match_name TEXT NOT NULL,
+    title TEXT,
     sport TEXT NOT NULL DEFAULT 'foot',
     odds NUMERIC NOT NULL,
-    stake_euros NUMERIC NOT NULL,
+    stake_euros NUMERIC NOT NULL DEFAULT 100,
+    stake_units NUMERIC,
     image_url TEXT NOT NULL,
     date_time TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     expires_at TIMESTAMP WITH TIME ZONE,
-    result_status TEXT NOT NULL DEFAULT 'pending' CHECK (result_status IN ('pending', 'win', 'loss', 'refund')),
+    is_vip BOOLEAN DEFAULT TRUE,
+    is_active BOOLEAN DEFAULT TRUE,
+    result_status TEXT NOT NULL DEFAULT 'live' CHECK (result_status IN ('live', 'win', 'loss', 'void', 'refund', 'archived')),
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
+
+-- Mise à jour non destructive si la table super_bankers existe déjà
+ALTER TABLE public.super_bankers ADD COLUMN IF NOT EXISTS title TEXT;
+ALTER TABLE public.super_bankers ADD COLUMN IF NOT EXISTS stake_units NUMERIC;
+ALTER TABLE public.super_bankers ADD COLUMN IF NOT EXISTS is_vip BOOLEAN DEFAULT TRUE;
+ALTER TABLE public.super_bankers ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT TRUE;
+ALTER TABLE public.super_bankers DROP CONSTRAINT IF EXISTS super_bankers_result_status_check;
+ALTER TABLE public.super_bankers ADD CONSTRAINT super_bankers_result_status_check CHECK (result_status IN ('live', 'win', 'loss', 'void', 'refund', 'archived', 'pending'));
 
 -- =====================================================================
 -- 7. TABLE : app_configurations & logo_catalog
@@ -307,11 +329,12 @@ CREATE POLICY "sport_agents_admin_write" ON public.sport_agents
 -- =====================================================================
 -- 3. PICKS : public si is_public=true (ou résolu), sinon VIP/Admin ; écriture Admin ou Tipster dédié
 -- =====================================================================
+DROP POLICY IF EXISTS "picks_read_public_or_vip" ON public.picks;
 CREATE POLICY "picks_read_public_or_vip" ON public.picks
   FOR SELECT
   USING (
     is_public = TRUE
-    OR status IN ('win', 'loss')
+    OR status IN ('win', 'loss', 'won', 'lost', 'void', 'refunded')
     OR public.is_active_vip()
   );
 
@@ -381,11 +404,25 @@ CREATE POLICY "chat_messages_admin_delete" ON public.chat_messages
 -- =====================================================================
 -- 7. APP_CONFIGURATIONS & LOGO_CATALOG
 -- =====================================================================
--- Seules les clés publiques non sensibles ('ads', 'site_config') sont lisibles publiquement
+-- Seules les clés publiques non sensibles sont lisibles publiquement (jamais de clés secrètes Stripe/PayPal/REST API)
+DROP POLICY IF EXISTS "app_configurations_public_safe_read" ON public.app_configurations;
 CREATE POLICY "app_configurations_public_safe_read" ON public.app_configurations
   FOR SELECT
-  USING (key IN ('ads', 'site_config') OR public.is_admin());
+  USING (
+    key IN (
+      'ads',
+      'site_config',
+      'vip_open',
+      'season_archives',
+      'superbanker_archives',
+      'contact_email',
+      'notifications_public',
+      'superbanker_public_teaser'
+    )
+    OR public.is_admin()
+  );
 
+DROP POLICY IF EXISTS "app_configurations_admin_write" ON public.app_configurations;
 CREATE POLICY "app_configurations_admin_write" ON public.app_configurations
   FOR ALL TO authenticated
   USING (public.is_admin())
@@ -426,6 +463,24 @@ CREATE POLICY "storage_admin_update_assets" ON storage.objects
 CREATE POLICY "storage_admin_delete_assets" ON storage.objects
   FOR DELETE TO authenticated
   USING (bucket_id IN ('logos', 'super-banker') AND public.is_admin());
+
+-- =====================================================================
+-- 9. SYNCHRONISATION TEMPS RÉEL (SUPABASE REALTIME)
+-- =====================================================================
+DO $$
+DECLARE
+  tbl TEXT;
+BEGIN
+  FOREACH tbl IN ARRAY ARRAY['picks', 'broadcasts', 'super_bankers', 'sport_agents', 'app_configurations', 'members']
+  LOOP
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_publication_tables
+      WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = tbl
+    ) THEN
+      EXECUTE format('ALTER PUBLICATION supabase_realtime ADD TABLE public.%I', tbl);
+    END IF;
+  END LOOP;
+END $$;
 ```
 
 ---

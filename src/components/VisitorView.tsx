@@ -30,6 +30,8 @@ import {
 } from '../utils/pickDisplay';
 import { loadSeasonArchives, summarizeArchivedMonths } from '../utils/seasonArchive';
 import { LOGOS_UPDATED_EVENT } from '../utils/logoUtils';
+import { DB_UPDATED_EVENT } from '../utils/supabaseSync';
+import { initOneSignalIfConfigured } from '../utils/pushNotifications';
 import { FooterPageKey, SOCIAL_ICON_PATHS, SocialKey, useSiteConfig } from '../utils/siteBranding';
 import { sanitizeHttpUrl } from '../utils/urlUtils';
 import { BarChart3, LayoutDashboard, TrendingUp, ArrowLeft, Newspaper, AlertTriangle } from 'lucide-react';
@@ -332,6 +334,7 @@ export default function VisitorView({
       setVipOpenNowTs(Date.now());
       setSuperBankers(dbStore.getSuperBankerItems());
       setActiveSuperBanker(dbStore.getActiveSuperBanker());
+      initOneSignalIfConfigured();
     };
     const handleLogosUpdated = () => {
       setLogosVersion((v) => v + 1);
@@ -339,12 +342,14 @@ export default function VisitorView({
     const expireCheckInterval = window.setInterval(syncDynamicStores, 20000);
     window.addEventListener('focus', syncDynamicStores);
     window.addEventListener('storage', syncDynamicStores);
+    window.addEventListener(DB_UPDATED_EVENT, syncDynamicStores);
     window.addEventListener('betofday:super-banker-updated', syncDynamicStores);
     window.addEventListener(LOGOS_UPDATED_EVENT, handleLogosUpdated);
     return () => {
       window.clearInterval(expireCheckInterval);
       window.removeEventListener('focus', syncDynamicStores);
       window.removeEventListener('storage', syncDynamicStores);
+      window.removeEventListener(DB_UPDATED_EVENT, syncDynamicStores);
       window.removeEventListener('betofday:super-banker-updated', syncDynamicStores);
       window.removeEventListener(LOGOS_UPDATED_EVENT, handleLogosUpdated);
     };

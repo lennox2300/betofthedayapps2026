@@ -375,15 +375,19 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
           <div className="relative w-full sm:w-[132px] h-[94px] rounded-lg bg-[#09090b] border border-[#27272c] overflow-hidden shrink-0 flex items-center justify-center">
             {ticket.imageUrl ? (
               <>
-                <img
-                  src={ticket.imageUrl}
-                  alt={ticket.title || 'Ticket Super Banker'}
-                  referrerPolicy="no-referrer"
-                  draggable={false}
-                  className={`w-full h-full object-contain transition ${
-                    isLockedTicket ? 'blur-[8px] scale-105 opacity-60 pointer-events-none' : ''
-                  }`}
-                />
+                {ticket.imageUrl === '__LOCKED_VIP__' ? (
+                  <div className="w-full h-full bg-gradient-to-br from-[#1d1d24] via-[#121216] to-[#29200b] opacity-85" />
+                ) : (
+                  <img
+                    src={ticket.imageUrl}
+                    alt={ticket.title || 'Ticket Super Banker'}
+                    referrerPolicy="no-referrer"
+                    draggable={false}
+                    className={`w-full h-full object-contain transition ${
+                      isLockedTicket ? 'blur-[8px] scale-105 opacity-60 pointer-events-none' : ''
+                    }`}
+                  />
+                )}
                 {isLockedTicket ? (
                   <button
                     type="button"
@@ -1012,17 +1016,21 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
                       </div>
 
                       <div className="relative w-full rounded-xl overflow-hidden bg-[#09090b] border border-[#27272c] flex items-center justify-center min-h-[240px]">
-                        <img
-                          src={ticket.imageUrl}
-                          alt={ticket.title || 'Capture Super Banker'}
-                          referrerPolicy="no-referrer"
-                          draggable={false}
-                          className={`w-full max-h-[600px] md:max-h-[390px] lg:max-h-[330px] object-contain mx-auto transition duration-200 ${
-                            isLockedTicket ? 'blur-[10px] scale-[1.03] select-none pointer-events-none opacity-65' : ''
-                          }`}
-                        />
+                        {ticket.imageUrl === '__LOCKED_VIP__' ? (
+                          <div className="w-full h-[240px] md:h-[300px] bg-gradient-to-br from-[#1d1d24] via-[#111115] to-[#2b2109] opacity-90" />
+                        ) : (
+                          <img
+                            src={ticket.imageUrl}
+                            alt={ticket.title || 'Capture Super Banker'}
+                            referrerPolicy="no-referrer"
+                            draggable={false}
+                            className={`w-full max-h-[600px] md:max-h-[390px] lg:max-h-[330px] object-contain mx-auto transition duration-200 ${
+                              isLockedTicket ? 'blur-[10px] scale-[1.03] select-none pointer-events-none opacity-65' : ''
+                            }`}
+                          />
+                        )}
 
-                        {!isLockedTicket && (
+                        {!isLockedTicket && ticket.imageUrl !== '__LOCKED_VIP__' && (
                           <button
                             type="button"
                             onClick={() => setZoomImageUrl(ticket.imageUrl)}
@@ -1094,18 +1102,24 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
                       <button
                         type="button"
                         onClick={() =>
-                          isLockedPt ? onOpenRegister() : setZoomImageUrl(pt.imageUrl)
+                          isLockedPt || pt.imageUrl === '__LOCKED_VIP__'
+                            ? onOpenRegister()
+                            : setZoomImageUrl(pt.imageUrl)
                         }
-                        className="w-16 h-16 rounded-lg bg-[#070709] border border-[#27272c] overflow-hidden shrink-0 cursor-pointer relative"
+                        className="w-16 h-16 rounded-lg bg-[#070709] border border-[#27272c] overflow-hidden shrink-0 cursor-pointer relative flex items-center justify-center"
                       >
-                        <img
-                          src={pt.imageUrl}
-                          alt={pt.title}
-                          referrerPolicy="no-referrer"
-                          className={`w-full h-full object-contain ${
-                            isLockedPt ? 'blur-[6px] opacity-60' : ''
-                          }`}
-                        />
+                        {pt.imageUrl === '__LOCKED_VIP__' ? (
+                          <Lock size={16} className="text-[#fbbf24]" />
+                        ) : (
+                          <img
+                            src={pt.imageUrl}
+                            alt={pt.title}
+                            referrerPolicy="no-referrer"
+                            className={`w-full h-full object-contain ${
+                              isLockedPt ? 'blur-[6px] opacity-60' : ''
+                            }`}
+                          />
+                        )}
                       </button>
                       <div className="min-w-0 flex-1 space-y-1">
                         <div className="flex items-center gap-1.5 text-[10.5px] text-[#cbd5e1] tabular-nums">
@@ -1171,18 +1185,24 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
                       <button
                         type="button"
                         onClick={() =>
-                          isLockedPt ? onOpenRegister() : setZoomImageUrl(pt.imageUrl)
+                          isLockedPt || pt.imageUrl === '__LOCKED_VIP__'
+                            ? onOpenRegister()
+                            : setZoomImageUrl(pt.imageUrl)
                         }
-                        className="w-16 h-16 rounded-lg bg-[#070709] border border-[#27272c] overflow-hidden shrink-0 cursor-pointer relative"
+                        className="w-16 h-16 rounded-lg bg-[#070709] border border-[#27272c] overflow-hidden shrink-0 cursor-pointer relative flex items-center justify-center"
                       >
-                        <img
-                          src={pt.imageUrl}
-                          alt={pt.title}
-                          referrerPolicy="no-referrer"
-                          className={`w-full h-full object-contain ${
-                            isLockedPt ? 'blur-[6px] opacity-60' : ''
-                          }`}
-                        />
+                        {pt.imageUrl === '__LOCKED_VIP__' ? (
+                          <Lock size={16} className="text-[#fbbf24]" />
+                        ) : (
+                          <img
+                            src={pt.imageUrl}
+                            alt={pt.title}
+                            referrerPolicy="no-referrer"
+                            className={`w-full h-full object-contain ${
+                              isLockedPt ? 'blur-[6px] opacity-60' : ''
+                            }`}
+                          />
+                        )}
                       </button>
                       <div className="min-w-0 flex-1 space-y-1">
                         <div className="flex items-center gap-1.5 text-[10.5px] text-[#cbd5e1] tabular-nums">

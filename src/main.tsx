@@ -22,6 +22,11 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
       .register('/sw.js', { updateViaCache: 'none' })
       .then((registration) => {
         registration.update().catch(() => {});
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'visible') {
+            registration.update().catch(() => {});
+          }
+        });
       })
       .catch(() => {});
   });
