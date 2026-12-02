@@ -460,6 +460,11 @@ export async function syncAllFromSupabase(): Promise<boolean> {
           if (localNotif?.oneSignal?.appId) void pushNotificationsPublicToSupabase(localNotif);
         }
 
+        // Ensure public teaser reflects active live Super Bankers when admin syncs
+        if (isAdmin && syncedBankers.length > 0 && !cfgMap.has('superbanker_public_teaser')) {
+          void syncSuperBankersListToSupabase(syncedBankers);
+        }
+
         // Merge locked VIP Super Banker teaser items when RLS hides private image_url from non-VIPs
         const teasers = cfgMap.get('superbanker_public_teaser');
         if (Array.isArray(teasers)) {
@@ -476,7 +481,7 @@ export async function syncAllFromSupabase(): Promise<boolean> {
                 stakeUnits: typeof t.stakeUnits === 'number' ? t.stakeUnits : undefined,
                 isVip: true,
                 isActive: Boolean(t.isActive),
-                expiresAt: t.expiresAt || null,
+                expiresAt: null,
                 resultStatus: 'live',
                 createdAt: t.createdAt || t.dateTime || new Date().toISOString(),
               });
@@ -722,9 +727,8 @@ export async function syncSuperBankersListToSupabase(allItems: SuperBankerItem[]
     }
 
     // Update safe public teaser (never exposes image_url)
-    const nowMs = Date.now();
     const activeTeasers = validItems
-      .filter((i) => i.isActive && (!i.expiresAt || new Date(i.expiresAt).getTime() > nowMs))
+      .filter((i) => i.isActive)
       .map((i) => ({
         id: i.id,
         title: i.title,
@@ -734,7 +738,7 @@ export async function syncSuperBankersListToSupabase(allItems: SuperBankerItem[]
         stakeUnits: i.stakeUnits,
         isVip: i.isVip,
         isActive: true,
-        expiresAt: i.expiresAt,
+        expiresAt: null,
         createdAt: i.createdAt,
       }));
     await pushAppConfigToSupabase('superbanker_public_teaser', activeTeasers);
@@ -831,9 +835,8 @@ export async function forcePushAllLocalToSupabase(): Promise<{ ok: boolean; mess
       .from('super_bankers')
       .upsert(localBankers.map(mapSuperBankerToRow), { onConflict: 'id' });
     if (error) errors.push(`Super Banker: ${error.message}`);
-    const nowMs = Date.now();
     const activeTeasers = localBankers
-      .filter((i) => i.isActive && (!i.expiresAt || new Date(i.expiresAt).getTime() > nowMs))
+      .filter((i) => i.isActive)
       .map((i) => ({
         id: i.id,
         title: i.title,
@@ -843,7 +846,7 @@ export async function forcePushAllLocalToSupabase(): Promise<{ ok: boolean; mess
         stakeUnits: i.stakeUnits,
         isVip: i.isVip,
         isActive: true,
-        expiresAt: i.expiresAt,
+        expiresAt: null,
         createdAt: i.createdAt,
       }));
     const { error: tErr } = await supabase

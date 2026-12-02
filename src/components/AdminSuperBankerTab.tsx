@@ -4,7 +4,6 @@ import { dbStore } from '../utils/db';
 import {
   compressScreenshotFile,
   formatParisDateTimeFull,
-  formatRemainingTimeShort,
   getSuperBankerSportMeta,
   uploadSuperBankerImageIfConfigured,
 } from '../utils/superBankerUtils';
@@ -66,7 +65,6 @@ export const AdminSuperBankerTab: React.FC<{ onChangeCount?: (activeCount: numbe
   const [stakeInput, setStakeInput] = useState<string>('100');
   const [title, setTitle] = useState<string>('');
   const [isVip, setIsVip] = useState<boolean>(true);
-  const [expirationHours, setExpirationHours] = useState<string>('2');
   const [imageUrl, setImageUrl] = useState<string>('');
   const [uploading, setUploading] = useState<boolean>(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
@@ -103,10 +101,7 @@ export const AdminSuperBankerTab: React.FC<{ onChangeCount?: (activeCount: numbe
   }, []);
 
   const activeItemsList = items.filter(
-    (it) =>
-      it.isActive &&
-      Boolean(it.imageUrl?.trim()) &&
-      (!it.expiresAt || new Date(it.expiresAt).getTime() > nowMs)
+    (it) => it.isActive && Boolean(it.imageUrl?.trim())
   );
   const activeItem = activeItemsList[0] || null;
 
@@ -201,10 +196,6 @@ export const AdminSuperBankerTab: React.FC<{ onChangeCount?: (activeCount: numbe
     const parsedDate = dateTimeLocal ? new Date(dateTimeLocal) : new Date();
     const isoDate = isNaN(parsedDate.getTime()) ? new Date().toISOString() : parsedDate.toISOString();
 
-    const expH = parseFloat(expirationHours);
-    const expiresAt =
-      !isNaN(expH) && expH > 0 ? new Date(Date.now() + expH * 3600 * 1000).toISOString() : null;
-
     const newItem: SuperBankerItem = {
       id: `sb-${Date.now()}`,
       title: title.trim() || 'Super Banker — Dernière minute',
@@ -215,7 +206,7 @@ export const AdminSuperBankerTab: React.FC<{ onChangeCount?: (activeCount: numbe
       stakeUnits: parseFloat(parsedStake.toFixed(2)),
       isVip,
       isActive: true,
-      expiresAt,
+      expiresAt: null,
       resultStatus: 'live',
       createdAt: new Date().toISOString(),
     };
@@ -253,14 +244,11 @@ export const AdminSuperBankerTab: React.FC<{ onChangeCount?: (activeCount: numbe
         { deactivateOthers: false }
       );
     } else {
-      const expH = parseFloat(expirationHours);
-      const nextExpiresAt =
-        !isNaN(expH) && expH > 0 ? new Date(Date.now() + expH * 3600 * 1000).toISOString() : null;
       dbStore.saveSuperBankerItem(
         {
           ...item,
           isActive: true,
-          expiresAt: nextExpiresAt,
+          expiresAt: null,
           resultStatus: 'live',
         },
         { deactivateOthers: false }
@@ -405,15 +393,7 @@ export const AdminSuperBankerTab: React.FC<{ onChangeCount?: (activeCount: numbe
                   <span className="text-[#fbbf24] font-bold">
                     EN DIRECT{activeItemsList.length > 1 ? ` (${activeItemsList.length} tickets)` : ''} :
                   </span>{' '}
-                  « {activeItem.title} »
-                  {activeItemsList.length === 1 && (
-                    <>
-                      {' · '}
-                      {formatRemainingTimeShort(activeItem.expiresAt, nowMs)
-                        ? `Expire dans ${formatRemainingTimeShort(activeItem.expiresAt, nowMs)}`
-                        : 'Sans expiration auto'}
-                    </>
-                  )}
+                  « {activeItem.title} » · Affiché en continu jusqu'à validation ou suppression
                 </>
               ) : (
                 'Aucun ticket live actif — la page affiche la bankroll Super Banker, les 3 derniers tickets réglés et les 2 bilans.'
@@ -545,22 +525,14 @@ export const AdminSuperBankerTab: React.FC<{ onChangeCount?: (activeCount: numbe
             </select>
           </div>
 
-          {/* Expiration auto */}
-          <div>
-            <label className="block text-[11px] text-[#c3ccdb] uppercase tracking-wider font-bold mb-1.5">
-              Durée d'affichage live
-            </label>
-            <select
-              value={expirationHours}
-              onChange={(e) => setExpirationHours(e.target.value)}
-              className="w-full min-h-[42px] text-[13px] bg-[#0e0e11] border border-[#313137] rounded-lg px-3 py-2 text-white focus:outline-none focus:border-[#fbbf24]"
-            >
-              <option value="1">1 heure</option>
-              <option value="2">2 heures (Recommandé)</option>
-              <option value="3">3 heures</option>
-              <option value="6">6 heures</option>
-              <option value="0">Manuel (jusqu'à correction)</option>
-            </select>
+          {/* Mode d'affichage */}
+          <div className="rounded-lg bg-[#0e0e11] border border-[#313137] px-3 py-2 flex flex-col justify-center">
+            <span className="text-[10.5px] text-[#c3ccdb] uppercase tracking-wider font-bold">
+              Affichage Live
+            </span>
+            <span className="text-[12px] font-bold text-[#34d399] mt-0.5">
+              Permanent (jusqu'à résultat)
+            </span>
           </div>
         </div>
 
@@ -757,9 +729,7 @@ export const AdminSuperBankerTab: React.FC<{ onChangeCount?: (activeCount: numbe
           <div className="space-y-3">
             {items.map((item) => {
               const sMeta = getSuperBankerSportMeta(item.sport);
-              const isLiveNow =
-                item.isActive &&
-                (!item.expiresAt || new Date(item.expiresAt).getTime() > nowMs);
+              const isLiveNow = item.isActive;
               const odds = getSuperBankerOdds(item);
               const stake = getSuperBankerStake(item);
               const profit = getSuperBankerProfit(item);

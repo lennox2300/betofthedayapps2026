@@ -4,6 +4,8 @@ import { deleteSuperBankerImageIfSupabase } from './superBankerUtils';
 import {
   archiveAndPurgeExpiredSuperBankers,
   archiveSuperBankerItemsIntoStore,
+  getLocalMonthKeyFromIso,
+  getSuperBankerPurgeCutoffMonthKey,
   loadSuperBankerArchives,
   saveSuperBankerArchives,
 } from './superBankerArchive';
@@ -982,18 +984,36 @@ export const dbStore = {
     }
   },
 
-  // BROADCASTS FEATURE
+  // BROADCASTS FEATURE (Purge auto tous les 5 du mois suivant, alignée sur Super Banker)
   getBroadcasts: (): Broadcast[] => {
-    const raw = JSON.parse(localStorage.getItem('betofday_broadcasts') || '[]');
-    const sixtyDaysAgo = new Date().getTime() - 60 * 24 * 60 * 60 * 1000;
-    
-    // Auto-suppression of posts older than 60 days
-    const active = raw.filter((b: any) => new Date(b.dateTime).getTime() >= sixtyDaysAgo);
-    
-    if (active.length !== raw.length) {
-      localStorage.setItem('betofday_broadcasts', JSON.stringify(active));
+    try {
+      const raw = JSON.parse(localStorage.getItem('betofday_broadcasts') || '[]');
+      if (!Array.isArray(raw)) return [];
+      const cutoffMonthKey = getSuperBankerPurgeCutoffMonthKey(new Date());
+      const kept: Broadcast[] = [];
+      const expired: Broadcast[] = [];
+
+      for (const b of raw as Broadcast[]) {
+        const mKey = getLocalMonthKeyFromIso(b?.dateTime);
+        if (mKey && mKey < cutoffMonthKey) {
+          expired.push(b);
+        } else {
+          kept.push(b);
+        }
+      }
+
+      if (expired.length > 0) {
+        localStorage.setItem('betofday_broadcasts', JSON.stringify(kept));
+        expired.forEach((b) => {
+          if (b?.id) {
+            void deleteBroadcastFromSupabase(b.id);
+          }
+        });
+      }
+      return kept;
+    } catch {
+      return [];
     }
-    return active;
   },
 
   saveBroadcast: (broadcast: Broadcast) => {
@@ -1204,7 +1224,7 @@ export const dbStore = {
     return Boolean(cfg.enabled && cfg.expiresAt && new Date(cfg.expiresAt).getTime() > Date.now());
   },
 
-  // SUPER BANKER (SPORADIC LAST-MINUTE SCREENSHOT ALERTS — AUTO-ARCHIVE & PURGE EVERY 5TH OF MONTH)
+  // SUPER BANKER (AFFICHAGE LIVE PERMANENT JUSQU'À RÉSULTAT/SUPPRESSION — PURGE AUTO LE 5 DU MOIS)
   getSuperBankerItems: (): SuperBankerItem[] => {
     try {
       const raw = localStorage.getItem('betofday_super_banker_v1');
@@ -1215,12 +1235,11 @@ export const dbStore = {
       let changed = false;
 
       const updated: SuperBankerItem[] = parsed.map((item) => {
-        if (item.isActive && item.expiresAt && new Date(item.expiresAt).getTime() <= nowMs) {
+        if (item.expiresAt !== null) {
           changed = true;
           return {
             ...item,
-            isActive: false,
-            resultStatus: item.resultStatus === 'live' ? ('archived' as const) : item.resultStatus,
+            expiresAt: null,
           };
         }
         return item;
@@ -1246,12 +1265,10 @@ export const dbStore = {
 
   getActiveSuperBankers: (): SuperBankerItem[] => {
     const items = dbStore.getSuperBankerItems();
-    const nowMs = Date.now();
     return items.filter(
       (item) =>
         item.isActive &&
-        Boolean(item.imageUrl && item.imageUrl.trim().length > 0) &&
-        (!item.expiresAt || new Date(item.expiresAt).getTime() > nowMs)
+        Boolean(item.imageUrl && item.imageUrl.trim().length > 0)
     );
   },
 

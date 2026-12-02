@@ -3342,7 +3342,7 @@ const autoAbbreviateTeam = (name: string): string => {
             
             <div className="bg-gradient-to-t from-[#151518] to-[#1d1d21] p-5 rounded-[14px] border border-[#27272c] shadow-[0_6px_16px_rgba(0,0,0,0.35)]">
               <h1 className="text-xl font-display font-black text-[#e8edf5] uppercase sm:text-2xl font-mono">📢 DIFFUSION DE COMMUNIQUÉS / NEWS</h1>
-              <p className="text-[13px] text-[#c3ccdb] mt-1">Publiez des informations en temps réel accompagnées d'images pour vos abonnés et visiteurs.</p>
+              <p className="text-[13px] text-[#c3ccdb] mt-1">Publiez des informations en temps réel accompagnées d'images pour vos abonnés et visiteurs. Purge automatique des anciens articles tous les 5 du mois.</p>
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-[20px]">

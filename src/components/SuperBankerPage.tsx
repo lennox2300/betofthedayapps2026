@@ -307,8 +307,7 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
         (item) =>
           item.isActive &&
           !isSuperBankerSettled(item) &&
-          Boolean(item.imageUrl && item.imageUrl.trim().length > 0) &&
-          (!item.expiresAt || new Date(item.expiresAt).getTime() > nowMs)
+          Boolean(item.imageUrl && item.imageUrl.trim().length > 0)
       )
       .sort(
         (a, b) =>
@@ -319,7 +318,7 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
       return [activeBanker, ...actives];
     }
     return actives;
-  }, [allBankers, activeBanker, nowMs]);
+  }, [allBankers, activeBanker]);
 
   const pausedPendingItems = useMemo(() => {
     const liveIds = new Set(liveBankers.map((b) => b.id));
@@ -947,7 +946,13 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
       {/* 3. TICKET(S) EN ATTENTE / LIVE (mosaïque 2 colonnes sur PC, ou Analyse en cours) */}
       {liveBankers.length > 0 ? (
         <div className="space-y-3">
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 lg:gap-4 items-start">
+          <div
+            className={
+              liveBankers.length === 1
+                ? 'grid grid-cols-1 max-w-2xl mx-auto gap-3 lg:gap-4 items-start'
+                : 'grid grid-cols-1 lg:grid-cols-2 gap-3 lg:gap-4 items-start'
+            }
+          >
             {liveBankers.map((ticket) => {
               const ticketMeta = getSuperBankerSportMeta(ticket.sport);
               const isLockedTicket = Boolean(ticket.isVip && !isVipUser);
@@ -987,7 +992,7 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
                         - Téléphone : pleine largeur inchangée
                         - Tablette (md) : Cote/Mise collée au coin droit de la capture (520px)
                         - PC (lg) : Cote/Mise recentrée au-dessus de la capture (440px) */}
-                    <div className="w-full md:max-w-[520px] lg:max-w-[440px] mx-auto space-y-3 lg:space-y-2.5">
+                    <div className="w-full md:max-w-[540px] lg:max-w-[520px] mx-auto space-y-3 lg:space-y-2.5">
                       <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between lg:flex-col lg:items-center lg:text-center gap-2.5 lg:gap-2">
                         <h2 className="text-[20px] sm:text-[23px] lg:text-[20px] font-black text-white leading-snug">
                           {ticket.title || 'Opportunité dernière minute'}
@@ -1024,7 +1029,7 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
                             alt={ticket.title || 'Capture Super Banker'}
                             referrerPolicy="no-referrer"
                             draggable={false}
-                            className={`w-full max-h-[600px] md:max-h-[390px] lg:max-h-[330px] object-contain mx-auto transition duration-200 ${
+                            className={`w-full max-h-[640px] md:max-h-[480px] lg:max-h-[460px] object-contain mx-auto transition duration-200 ${
                               isLockedTicket ? 'blur-[10px] scale-[1.03] select-none pointer-events-none opacity-65' : ''
                             }`}
                           />
