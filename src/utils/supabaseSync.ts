@@ -298,6 +298,77 @@ function mapSuperBankerToRow(item: SuperBankerItem) {
   };
 }
 
+function buildPublicTeasersPayload(
+  bankersInput?: SuperBankerItem[],
+  picksInput?: Pick[]
+): any[] {
+  const bankers = (bankersInput ?? safeReadLocalArray<SuperBankerItem>('betofday_super_banker_v1')).filter(
+    (i) => i.imageUrl && i.imageUrl !== '__LOCKED_VIP__'
+  );
+  const picks = (picksInput ?? safeReadLocalArray<Pick>('betofday_picks_v3')).filter(
+    (p) => !p.id.startsWith('pick-fut')
+  );
+
+  const bankerTeasers = bankers
+    .filter(
+      (i) =>
+        i.isActive &&
+        i.resultStatus !== 'win' &&
+        i.resultStatus !== 'loss' &&
+        i.resultStatus !== 'void'
+    )
+    .map((i) => ({
+      kind: 'super_banker',
+      id: i.id,
+      title: i.title,
+      sport: i.sport,
+      dateTime: i.dateTime,
+      odds: i.odds,
+      stakeUnits: i.stakeUnits,
+      isVip: i.isVip,
+      isActive: true,
+      expiresAt: null,
+      createdAt: i.createdAt,
+    }));
+
+  const vipPickTeasers = picks
+    .filter(
+      (p) =>
+        !p.isPublic &&
+        p.status === 'pending' &&
+        (p.matchName !== 'Pronostic VIP' || Boolean(p.betType))
+    )
+    .map((p) => ({
+      kind: 'vip_pick',
+      id: p.id,
+      agentId: p.agentId,
+      sport: p.sport || 'foot',
+      league: p.league || '',
+      pickType: p.pickType || 'simple',
+      odds: Number(p.odds) || 1.5,
+      stakeUnits: Number(p.stakeUnits) || 50,
+      dateTime: p.dateTime,
+      selectionsCount: Array.isArray(p.selections) ? p.selections.length : 0,
+    }));
+
+  return [...bankerTeasers, ...vipPickTeasers];
+}
+
+function getTeasersSignature(entries: unknown): string {
+  if (!Array.isArray(entries)) return 'none';
+  return entries
+    .map((e: any) => {
+      if (!e || !e.id) return '';
+      if (e.kind === 'vip_pick') {
+        return `vp:${e.id}:${e.agentId || ''}:${e.sport || ''}:${e.league || ''}:${e.pickType || ''}:${e.odds || ''}:${e.stakeUnits || ''}:${e.dateTime || ''}:${e.selectionsCount || 0}`;
+      }
+      return `sb:${e.id}:${e.title || ''}:${e.sport || ''}:${e.odds || ''}:${e.stakeUnits || ''}:${e.isVip ? 1 : 0}:${e.dateTime || ''}`;
+    })
+    .filter(Boolean)
+    .sort()
+    .join('|');
+}
+
 // =========================================================================
 // INITIALIZATION SYNC + REALTIME SUBSCRIPTION
 // =========================================================================
@@ -356,8 +427,11 @@ export async function syncAllFromSupabase(): Promise<boolean> {
       }
 
       // Picks: rescue local admin picks if Supabase picks table is still empty
+      let picksReadSucceeded = false;
+      let syncedPicks: Pick[] = [];
       let cloudPicksCount = Array.isArray(picksRes.data) ? picksRes.data.length : 0;
       if (!picksRes.error && Array.isArray(picksRes.data)) {
+        picksReadSucceeded = true;
         const localPicks = safeReadLocalArray<Pick>('betofday_picks_v3').filter((p) => !p.id.startsWith('pick-fut'));
         if (picksRes.data.length === 0 && isAdmin && localPicks.length > 0) {
           const { error } = await supabase
@@ -365,11 +439,13 @@ export async function syncAllFromSupabase(): Promise<boolean> {
             .upsert(localPicks.map(mapPickToRow), { onConflict: 'id' });
           if (!error) {
             cloudPicksCount = localPicks.length;
+            syncedPicks = localPicks;
           } else {
             errors.push(`upload picks: ${error.message}`);
+            syncedPicks = localPicks;
           }
         } else {
-          localStorage.setItem('betofday_picks_v3', JSON.stringify(picksRes.data.map(mapPickFromRow)));
+          syncedPicks = picksRes.data.map(mapPickFromRow);
         }
       }
 
@@ -480,39 +556,54 @@ export async function syncAllFromSupabase(): Promise<boolean> {
           if (localNotif?.oneSignal?.appId) void pushNotificationsPublicToSupabase(localNotif);
         }
 
-        // Ensure public teaser & legacy restored live tickets are persisted to Supabase when admin syncs
-        const expectedLiveIds = syncedBankers
-          .filter(
-            (i) =>
-              i.isActive &&
-              i.resultStatus !== 'win' &&
-              i.resultStatus !== 'loss' &&
-              i.resultStatus !== 'void' &&
-              i.imageUrl &&
-              i.imageUrl !== '__LOCKED_VIP__'
-          )
-          .map((i) => i.id)
-          .sort()
-          .join(',');
+        // Ensure public teasers (active Super Bankers + pending VIP picks) stay persisted to Supabase when admin syncs
+        const combinedTeasers = buildPublicTeasersPayload(syncedBankers, syncedPicks);
         const existingTeaserRaw = cfgMap.get('superbanker_public_teaser');
-        const existingTeaserIds = Array.isArray(existingTeaserRaw)
-          ? existingTeaserRaw
-              .map((t: any) => String(t?.id || ''))
-              .filter(Boolean)
-              .sort()
-              .join(',')
-          : null;
+        const expectedSig = getTeasersSignature(combinedTeasers);
+        const existingSig = getTeasersSignature(existingTeaserRaw);
 
-        if (isAdmin && (migratedLegacyBankers || (syncedBankers.length > 0 && existingTeaserIds !== expectedLiveIds))) {
-          await syncSuperBankersListToSupabase(syncedBankers);
+        if (isAdmin && migratedLegacyBankers) {
+          await syncSuperBankersListToSupabase(syncedBankers, syncedPicks);
+        } else if (isAdmin && expectedSig !== existingSig) {
+          await pushAppConfigToSupabase('superbanker_public_teaser', combinedTeasers);
         }
 
-        // Merge locked VIP Super Banker teaser items when RLS hides private image_url from non-VIPs
+        // Merge locked VIP Super Banker & pending VIP Pick teaser items when RLS hides private data from visitors/non-VIPs
         const teasers = existingTeaserRaw;
         if (Array.isArray(teasers)) {
-          const existingIds = new Set(syncedBankers.map((b) => b.id));
+          const existingBankerIds = new Set(syncedBankers.map((b) => b.id));
+          const existingPickIds = new Set(syncedPicks.map((p) => p.id));
           teasers.forEach((t: any) => {
-            if (t?.id && !existingIds.has(t.id)) {
+            if (!t?.id) return;
+            if (t.kind === 'vip_pick') {
+              if (!existingPickIds.has(t.id)) {
+                existingPickIds.add(t.id);
+                syncedPicks.push({
+                  id: t.id,
+                  agentId: (t.agentId || 'foot') as any,
+                  matchName: 'Pronostic VIP',
+                  betType: '',
+                  odds: Number(t.odds) || 1.5,
+                  stakeUnits: Number(t.stakeUnits) || 50,
+                  status: 'pending',
+                  analysis: '',
+                  dateTime: t.dateTime || new Date().toISOString(),
+                  isPublic: false,
+                  sport: (t.sport || 'foot') as any,
+                  pickType: (t.pickType || 'simple') as any,
+                  league: t.league || undefined,
+                  selections:
+                    t.pickType === 'combiné' && Number(t.selectionsCount) > 0
+                      ? Array.from({ length: Number(t.selectionsCount) }, () => ({
+                          matchName: 'Pronostic VIP',
+                          betType: '',
+                          odds: 1,
+                        }))
+                      : undefined,
+                });
+              }
+            } else if (!existingBankerIds.has(t.id)) {
+              existingBankerIds.add(t.id);
               syncedBankers.push({
                 id: t.id,
                 title: t.title || 'Ticket VIP',
@@ -532,6 +623,9 @@ export async function syncAllFromSupabase(): Promise<boolean> {
         }
       }
 
+      if (picksReadSucceeded || syncedPicks.length > 0) {
+        localStorage.setItem('betofday_picks_v3', JSON.stringify(syncedPicks));
+      }
       if (!bankersRes.error || syncedBankers.length > 0) {
         localStorage.setItem('betofday_super_banker_v1', JSON.stringify(syncedBankers));
       }
@@ -682,6 +776,7 @@ export async function pushPickToSupabase(pick: Pick): Promise<void> {
     if (error) {
       recordWriteResult('picks', error);
     } else {
+      await pushAppConfigToSupabase('superbanker_public_teaser', buildPublicTeasersPayload());
       syncDiagnostics = {
         ...syncDiagnostics,
         lastWriteError: null,
@@ -698,6 +793,9 @@ export async function deletePickFromSupabase(id: string): Promise<void> {
   if (!isSupabaseConfigured()) return;
   try {
     const { error } = await supabase.from('picks').delete().eq('id', id);
+    if (!error) {
+      await pushAppConfigToSupabase('superbanker_public_teaser', buildPublicTeasersPayload());
+    }
     recordWriteResult('picks delete', error);
   } catch (e: any) {
     recordWriteResult('picks delete', { message: e?.message });
@@ -708,6 +806,9 @@ export async function clearAllPicksInSupabase(): Promise<void> {
   if (!isSupabaseConfigured()) return;
   try {
     const { error } = await supabase.from('picks').delete().neq('id', '');
+    if (!error) {
+      await pushAppConfigToSupabase('superbanker_public_teaser', buildPublicTeasersPayload(undefined, []));
+    }
     recordWriteResult('picks clear', error);
   } catch (e: any) {
     recordWriteResult('picks clear', { message: e?.message });
@@ -754,7 +855,10 @@ export async function deleteMemberFromSupabase(id: string): Promise<void> {
   }
 }
 
-export async function syncSuperBankersListToSupabase(allItems: SuperBankerItem[]): Promise<void> {
+export async function syncSuperBankersListToSupabase(
+  allItems: SuperBankerItem[],
+  allPicks?: Pick[]
+): Promise<void> {
   if (!isSupabaseConfigured()) return;
   try {
     const validItems = allItems.filter((i) => i.imageUrl && i.imageUrl !== '__LOCKED_VIP__');
@@ -768,27 +872,8 @@ export async function syncSuperBankersListToSupabase(allItems: SuperBankerItem[]
       }
     }
 
-    // Update safe public teaser (never exposes image_url)
-    const activeTeasers = validItems
-      .filter(
-        (i) =>
-          i.isActive &&
-          i.resultStatus !== 'win' &&
-          i.resultStatus !== 'loss' &&
-          i.resultStatus !== 'void'
-      )
-      .map((i) => ({
-        id: i.id,
-        title: i.title,
-        sport: i.sport,
-        dateTime: i.dateTime,
-        odds: i.odds,
-        stakeUnits: i.stakeUnits,
-        isVip: i.isVip,
-        isActive: true,
-        expiresAt: null,
-        createdAt: i.createdAt,
-      }));
+    // Update safe public teasers (active Super Bankers + pending VIP picks, never exposes secrets)
+    const activeTeasers = buildPublicTeasersPayload(validItems, allPicks);
     await pushAppConfigToSupabase('superbanker_public_teaser', activeTeasers);
     recordWriteResult('super_bankers', null);
   } catch (e: any) {
@@ -889,31 +974,12 @@ export async function forcePushAllLocalToSupabase(): Promise<{ ok: boolean; mess
       .from('super_bankers')
       .upsert(localBankers.map(mapSuperBankerToRow), { onConflict: 'id' });
     if (error) errors.push(`Super Banker: ${error.message}`);
-    const activeTeasers = localBankers
-      .filter(
-        (i) =>
-          i.isActive &&
-          i.resultStatus !== 'win' &&
-          i.resultStatus !== 'loss' &&
-          i.resultStatus !== 'void'
-      )
-      .map((i) => ({
-        id: i.id,
-        title: i.title,
-        sport: i.sport,
-        dateTime: i.dateTime,
-        odds: i.odds,
-        stakeUnits: i.stakeUnits,
-        isVip: i.isVip,
-        isActive: true,
-        expiresAt: null,
-        createdAt: i.createdAt,
-      }));
-    const { error: tErr } = await supabase
-      .from('app_configurations')
-      .upsert({ key: 'superbanker_public_teaser', value: activeTeasers }, { onConflict: 'key' });
-    if (tErr) errors.push(`Teaser VIP: ${tErr.message}`);
   }
+  const activeTeasers = buildPublicTeasersPayload(localBankers, localPicks);
+  const { error: tErr } = await supabase
+    .from('app_configurations')
+    .upsert({ key: 'superbanker_public_teaser', value: activeTeasers }, { onConflict: 'key' });
+  if (tErr) errors.push(`Teaser VIP: ${tErr.message}`);
 
   const localBroadcasts = safeReadLocalArray<Broadcast>('betofday_broadcasts');
   if (localBroadcasts.length > 0) {
