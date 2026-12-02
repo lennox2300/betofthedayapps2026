@@ -144,17 +144,6 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
     [allBankers]
   );
 
-  // Pending items (active or expired awaiting settlement)
-  const pendingItems = useMemo(() => {
-    return allBankers
-      .filter((it) => !isSuperBankerSettled(it))
-      .sort(
-        (a, b) =>
-          new Date(b.dateTime || b.createdAt).getTime() -
-          new Date(a.dateTime || a.createdAt).getTime()
-      );
-  }, [allBankers]);
-
   const currentMonthSettled = useMemo(
     () =>
       allSettledItems.filter(
@@ -305,7 +294,7 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
     const actives = allBankers
       .filter(
         (item) =>
-          item.isActive &&
+          (item.isActive || item.resultStatus === 'archived') &&
           !isSuperBankerSettled(item) &&
           Boolean(item.imageUrl && item.imageUrl.trim().length > 0)
       )
@@ -319,11 +308,6 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
     }
     return actives;
   }, [allBankers, activeBanker]);
-
-  const pausedPendingItems = useMemo(() => {
-    const liveIds = new Set(liveBankers.map((b) => b.id));
-    return pendingItems.filter((pt) => !liveIds.has(pt.id));
-  }, [pendingItems, liveBankers]);
 
   const activePeriodShortTag = bankrollPeriod === 'month' ? currentMonthShortUpper : 'GLOBAL';
   const activeSportTag =
@@ -1087,71 +1071,6 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
               );
             })}
           </div>
-
-          {pausedPendingItems.length > 0 && (
-            <div className="rounded-2xl bg-[#151518] border border-[#27272c] p-3.5 sm:p-4 space-y-2">
-              <p className="mono text-[11px] font-bold text-[#fbbf24] uppercase tracking-wider">
-                Tickets en cours / à corriger ({pausedPendingItems.length})
-              </p>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-                {pausedPendingItems.map((pt) => {
-                  const sMeta = getSuperBankerSportMeta(pt.sport);
-                  const odds = getSuperBankerOdds(pt);
-                  const stake = getSuperBankerStake(pt);
-                  const isLockedPt = Boolean(pt.isVip && !isVipUser);
-                  return (
-                    <div
-                      key={pt.id}
-                      className="rounded-xl bg-[#0e0e11] border border-[#fbbf24]/35 p-3 flex items-center gap-3"
-                    >
-                      <button
-                        type="button"
-                        onClick={() =>
-                          isLockedPt || pt.imageUrl === '__LOCKED_VIP__'
-                            ? onOpenRegister()
-                            : setZoomImageUrl(pt.imageUrl)
-                        }
-                        className="w-16 h-16 rounded-lg bg-[#070709] border border-[#27272c] overflow-hidden shrink-0 cursor-pointer relative flex items-center justify-center"
-                      >
-                        {pt.imageUrl === '__LOCKED_VIP__' ? (
-                          <Lock size={16} className="text-[#fbbf24]" />
-                        ) : (
-                          <img
-                            src={pt.imageUrl}
-                            alt={pt.title}
-                            referrerPolicy="no-referrer"
-                            className={`w-full h-full object-contain ${
-                              isLockedPt ? 'blur-[6px] opacity-60' : ''
-                            }`}
-                          />
-                        )}
-                      </button>
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <div className="flex items-center gap-1.5 text-[10.5px] text-[#cbd5e1] tabular-nums">
-                          <span className="text-[#fbbf24] font-black uppercase">En attente</span>
-                          <span>·</span>
-                          <span className="inline-flex items-center gap-1">
-                            {renderSportIcon(pt.sport, 'xs')}
-                            <span>{sMeta.label}</span>
-                          </span>
-                          <span>·</span>
-                          <span>{formatParisDateTimeFull(pt.dateTime)}</span>
-                        </div>
-                        <p className="text-[13px] font-bold text-white truncate">{pt.title}</p>
-                        {(odds > 0 || stake > 0) && (
-                          <p className="mono text-[11px] text-[#e2e8f0] tabular-nums">
-                            {odds > 0 ? `Cote ${odds.toFixed(2)}` : ''}{' '}
-                            {odds > 0 && stake > 0 ? '·' : ''}{' '}
-                            {stake > 0 ? `Mise ${stake} €` : ''}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
         </div>
       ) : (
         <section className="rounded-2xl bg-[#151518] border border-[#27272c] p-4 sm:p-5 space-y-2.5">
@@ -1170,71 +1089,6 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
           <p className="text-[13px] sm:text-[14px] text-[#e2e8f0] leading-relaxed whitespace-pre-line text-justify">
             {siteConfig.texts.superBankerIdleDescription}
           </p>
-
-          {pendingItems.length > 0 && (
-            <div className="pt-2.5 border-t border-[#27272c] space-y-2">
-              <p className="mono text-[11px] font-bold text-[#fbbf24] uppercase tracking-wider">
-                Tickets en cours / à corriger ({pendingItems.length})
-              </p>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-                {pendingItems.map((pt) => {
-                  const sMeta = getSuperBankerSportMeta(pt.sport);
-                  const odds = getSuperBankerOdds(pt);
-                  const stake = getSuperBankerStake(pt);
-                  const isLockedPt = Boolean(pt.isVip && !isVipUser);
-                  return (
-                    <div
-                      key={pt.id}
-                      className="rounded-xl bg-[#0e0e11] border border-[#fbbf24]/35 p-3 flex items-center gap-3"
-                    >
-                      <button
-                        type="button"
-                        onClick={() =>
-                          isLockedPt || pt.imageUrl === '__LOCKED_VIP__'
-                            ? onOpenRegister()
-                            : setZoomImageUrl(pt.imageUrl)
-                        }
-                        className="w-16 h-16 rounded-lg bg-[#070709] border border-[#27272c] overflow-hidden shrink-0 cursor-pointer relative flex items-center justify-center"
-                      >
-                        {pt.imageUrl === '__LOCKED_VIP__' ? (
-                          <Lock size={16} className="text-[#fbbf24]" />
-                        ) : (
-                          <img
-                            src={pt.imageUrl}
-                            alt={pt.title}
-                            referrerPolicy="no-referrer"
-                            className={`w-full h-full object-contain ${
-                              isLockedPt ? 'blur-[6px] opacity-60' : ''
-                            }`}
-                          />
-                        )}
-                      </button>
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <div className="flex items-center gap-1.5 text-[10.5px] text-[#cbd5e1] tabular-nums">
-                          <span className="text-[#fbbf24] font-black uppercase">En attente</span>
-                          <span>·</span>
-                          <span className="inline-flex items-center gap-1">
-                            {renderSportIcon(pt.sport, 'xs')}
-                            <span>{sMeta.label}</span>
-                          </span>
-                          <span>·</span>
-                          <span>{formatParisDateTimeFull(pt.dateTime)}</span>
-                        </div>
-                        <p className="text-[13px] font-bold text-white truncate">{pt.title}</p>
-                        {(odds > 0 || stake > 0) && (
-                          <p className="mono text-[11px] text-[#e2e8f0] tabular-nums">
-                            {odds > 0 ? `Cote ${odds.toFixed(2)}` : ''}{' '}
-                            {odds > 0 && stake > 0 ? '·' : ''}{' '}
-                            {stake > 0 ? `Mise ${stake} €` : ''}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
         </section>
       )}
 

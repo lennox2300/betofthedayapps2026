@@ -221,7 +221,7 @@ export interface SuperBankerItem {
   isVip: boolean;
   isActive: boolean;
   expiresAt: string | null;
-  resultStatus?: 'live' | 'win' | 'loss' | 'void' | 'archived';
+  resultStatus?: 'live' | 'win' | 'loss' | 'void' | 'archived' | 'pending';
   createdAt: string;
 }
 

@@ -1366,6 +1366,23 @@ export default function VisitorView({
                     👑 Admin
                   </button>
                 )}
+                {sessionUser.email?.toLowerCase() !== 'mfktim@gmail.com' && !isPersonalVip && (
+                  <button
+                    type="button"
+                    onClick={onOpenRegister}
+                    className="inline-flex w-[54px] h-[26px] rounded-full bg-black border border-[#fbbf24] hover:border-[#ffd86a] transition cursor-pointer shadow-[0_0_10px_rgba(255,204,77,0.3)] items-center justify-center overflow-hidden shrink-0"
+                    aria-label="Devenir VIP"
+                    title="Demander l'accès VIP"
+                  >
+                    <span className="sr-only">VIP</span>
+                    <img
+                      src={siteConfig.badges.vipMenu}
+                      alt="VIP"
+                      draggable={false}
+                      className="w-[46px] h-[16px] max-w-none shrink-0 translate-y-[0.5px] object-contain"
+                    />
+                  </button>
+                )}
                 {onLogout && (
                   <button
                     type="button"

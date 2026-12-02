@@ -391,10 +391,30 @@ export async function syncAllFromSupabase(): Promise<boolean> {
         }
       }
 
-      // Super Bankers: rescue local admin super bankers if Supabase table is empty
+      // Super Bankers: rescue local admin super bankers if Supabase table is empty,
+      // and auto-restore any legacy auto-expired unsettled ticket back to live
+      let migratedLegacyBankers = false;
       let syncedBankers: SuperBankerItem[] =
         !bankersRes.error && Array.isArray(bankersRes.data)
-          ? bankersRes.data.map(mapSuperBankerFromRow)
+          ? bankersRes.data.map((row) => {
+              const mapped = mapSuperBankerFromRow(row);
+              const isSettled =
+                mapped.resultStatus === 'win' ||
+                mapped.resultStatus === 'loss' ||
+                mapped.resultStatus === 'void';
+              const isLegacyExpired =
+                !isSettled && (mapped.expiresAt !== null || mapped.resultStatus === 'archived');
+              if (isLegacyExpired) {
+                migratedLegacyBankers = true;
+                return {
+                  ...mapped,
+                  isActive: true,
+                  resultStatus: 'live' as const,
+                  expiresAt: null,
+                };
+              }
+              return mapped;
+            })
           : [];
       let cloudBankersCount = syncedBankers.length;
 
@@ -460,13 +480,35 @@ export async function syncAllFromSupabase(): Promise<boolean> {
           if (localNotif?.oneSignal?.appId) void pushNotificationsPublicToSupabase(localNotif);
         }
 
-        // Ensure public teaser reflects active live Super Bankers when admin syncs
-        if (isAdmin && syncedBankers.length > 0 && !cfgMap.has('superbanker_public_teaser')) {
-          void syncSuperBankersListToSupabase(syncedBankers);
+        // Ensure public teaser & legacy restored live tickets are persisted to Supabase when admin syncs
+        const expectedLiveIds = syncedBankers
+          .filter(
+            (i) =>
+              i.isActive &&
+              i.resultStatus !== 'win' &&
+              i.resultStatus !== 'loss' &&
+              i.resultStatus !== 'void' &&
+              i.imageUrl &&
+              i.imageUrl !== '__LOCKED_VIP__'
+          )
+          .map((i) => i.id)
+          .sort()
+          .join(',');
+        const existingTeaserRaw = cfgMap.get('superbanker_public_teaser');
+        const existingTeaserIds = Array.isArray(existingTeaserRaw)
+          ? existingTeaserRaw
+              .map((t: any) => String(t?.id || ''))
+              .filter(Boolean)
+              .sort()
+              .join(',')
+          : null;
+
+        if (isAdmin && (migratedLegacyBankers || (syncedBankers.length > 0 && existingTeaserIds !== expectedLiveIds))) {
+          await syncSuperBankersListToSupabase(syncedBankers);
         }
 
         // Merge locked VIP Super Banker teaser items when RLS hides private image_url from non-VIPs
-        const teasers = cfgMap.get('superbanker_public_teaser');
+        const teasers = existingTeaserRaw;
         if (Array.isArray(teasers)) {
           const existingIds = new Set(syncedBankers.map((b) => b.id));
           teasers.forEach((t: any) => {
@@ -728,7 +770,13 @@ export async function syncSuperBankersListToSupabase(allItems: SuperBankerItem[]
 
     // Update safe public teaser (never exposes image_url)
     const activeTeasers = validItems
-      .filter((i) => i.isActive)
+      .filter(
+        (i) =>
+          i.isActive &&
+          i.resultStatus !== 'win' &&
+          i.resultStatus !== 'loss' &&
+          i.resultStatus !== 'void'
+      )
       .map((i) => ({
         id: i.id,
         title: i.title,
@@ -827,16 +875,28 @@ export async function forcePushAllLocalToSupabase(): Promise<{ ok: boolean; mess
     if (error) errors.push(`Pronos: ${error.message}`);
   }
 
-  const localBankers = safeReadLocalArray<SuperBankerItem>('betofday_super_banker_v1').filter(
-    (b) => b.imageUrl && b.imageUrl !== '__LOCKED_VIP__'
-  );
+  const localBankers = safeReadLocalArray<SuperBankerItem>('betofday_super_banker_v1')
+    .filter((b) => b.imageUrl && b.imageUrl !== '__LOCKED_VIP__')
+    .map((b) => {
+      const isSettled = b.resultStatus === 'win' || b.resultStatus === 'loss' || b.resultStatus === 'void';
+      if (!isSettled && (b.expiresAt !== null || b.resultStatus === 'archived')) {
+        return { ...b, isActive: true, resultStatus: 'live' as const, expiresAt: null };
+      }
+      return b;
+    });
   if (localBankers.length > 0) {
     const { error } = await supabase
       .from('super_bankers')
       .upsert(localBankers.map(mapSuperBankerToRow), { onConflict: 'id' });
     if (error) errors.push(`Super Banker: ${error.message}`);
     const activeTeasers = localBankers
-      .filter((i) => i.isActive)
+      .filter(
+        (i) =>
+          i.isActive &&
+          i.resultStatus !== 'win' &&
+          i.resultStatus !== 'loss' &&
+          i.resultStatus !== 'void'
+      )
       .map((i) => ({
         id: i.id,
         title: i.title,

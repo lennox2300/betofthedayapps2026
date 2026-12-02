@@ -239,7 +239,7 @@ export const AdminSuperBankerTab: React.FC<{ onChangeCount?: (activeCount: numbe
         {
           ...item,
           isActive: false,
-          resultStatus: item.resultStatus === 'live' ? 'archived' : item.resultStatus,
+          resultStatus: item.resultStatus === 'live' ? 'pending' : item.resultStatus,
         },
         { deactivateOthers: false }
       );
@@ -783,9 +783,9 @@ export const AdminSuperBankerTab: React.FC<{ onChangeCount?: (activeCount: numbe
                               REMBOURSÉ
                             </span>
                           )}
-                          {item.resultStatus === 'archived' && !isLiveNow && (
+                          {(item.resultStatus === 'archived' || item.resultStatus === 'pending') && !isLiveNow && (
                             <span className="px-1.5 py-0.5 rounded bg-[#404048]/40 text-[#9aa7bd] font-bold uppercase text-[10px]">
-                              EXPIRÉ · À CORRIGER
+                              EN PAUSE · EN ATTENTE
                             </span>
                           )}
                           <span>

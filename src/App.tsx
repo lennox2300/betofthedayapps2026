@@ -193,19 +193,10 @@ export default function App() {
       }
     }
 
-    if (member.status === 'pending_approval') {
-      setSessionUser(null);
-      setLoginSuccess('');
-      setLoginError(
-        `⏳ Votre compte Google (${userEmail}) est bien enregistré et en attente d'approbation par l'administrateur.`
-      );
-      setShowRegisterModal(false);
-      setShowLoginModal(true);
-      await signOutFromSupabase();
-      return;
-    }
-
+    // Standard member (status === 'pending_approval' means logged in with free access, VIP locked until admin validates)
     setSessionUser(member);
+    setLoginError('');
+    setLoginSuccess('');
     setShowLoginModal(false);
     setShowRegisterModal(false);
     if (isSupabaseConfigured()) {
@@ -548,11 +539,6 @@ export default function App() {
     }
     if (!storedUserHash) {
       localStorage.setItem(pwKey, enteredHash);
-    }
-
-    if (user.status === 'pending_approval') {
-      setLoginError("🔒 Votre compte est en attente d'approbation par l'administrateur.");
-      return;
     }
 
     setSessionUser(user);
@@ -1029,7 +1015,7 @@ export default function App() {
                 <div className="bg-[#22c55e]/15 text-[#22c55e] p-2.5 rounded-full w-10 h-10 flex items-center justify-center mx-auto mb-2 border border-[#22c55e]/30">
                   <Check size={18} />
                 </div>
-                <h4 className="font-bold text-white uppercase text-xs tracking-wider mb-1">Inscription enregistrée</h4>
+                <h4 className="font-bold text-white uppercase text-xs tracking-wider mb-1">Demande enregistrée</h4>
                 <p className="text-[11px] text-gray-400 leading-relaxed mb-4">{regSuccessMsg}</p>
                 {!isSupabaseConfigured() && (
                   <div className="bg-black/30 p-2 text-[10px] rounded border border-white/5 text-amber-500 mb-2">
@@ -1040,11 +1026,58 @@ export default function App() {
                   id="btn-close-reg-success"
                   onClick={() => {
                     setShowRegisterModal(false);
-                    setShowLoginModal(true);
+                    if (!sessionUser) {
+                      setShowLoginModal(true);
+                    }
                   }}
-                  className="bg-[#f7c600] text-black font-semibold text-xs py-2 px-4 rounded w-full uppercase"
+                  className="bg-[#f7c600] text-black font-semibold text-xs py-2 px-4 rounded w-full uppercase cursor-pointer"
                 >
-                  Aller vers la connexion
+                  {sessionUser ? 'Continuer sur le site' : 'Aller vers la connexion'}
+                </button>
+              </div>
+            ) : sessionUser && sessionUser.status === 'pending_approval' ? (
+              <div className="space-y-4">
+                <div className="bg-black/40 border border-[#2a2a2a] rounded-lg p-3.5 text-xs space-y-1">
+                  <p className="text-gray-400 uppercase text-[10px] tracking-wider">Compte connecté</p>
+                  <p className="text-white font-bold">
+                    {sessionUser.firstName} {sessionUser.lastName}
+                  </p>
+                  <p className="text-gray-400 font-mono text-[11px]">{sessionUser.email}</p>
+                  <p className="text-[#f7c600] font-bold text-[11px] pt-1">
+                    Statut actuel : Membre Standard (VIP verrouillé)
+                  </p>
+                </div>
+
+                <div className="bg-[#003b21]/20 border border-[#126e51] rounded p-3 text-amber-500 text-[10px] font-mono leading-relaxed space-y-1 shadow-inner">
+                  <p className="font-bold flex items-center gap-1 text-[#ffdf00]">{siteConfig.texts.registerInfoTitle}</p>
+                  <p className="text-gray-200 font-sans text-[11px] leading-relaxed whitespace-pre-line">
+                    {siteConfig.texts.registerInfoBody}
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={async () => {
+                    setRegErrorMsg('');
+                    const nowIso = new Date().toISOString();
+                    if (isSupabaseConfigured()) {
+                      try {
+                        await supabase
+                          .from('members')
+                          .update({ join_date: nowIso })
+                          .ilike('email', sessionUser.email);
+                      } catch {
+                        // non-blocking
+                      }
+                    }
+                    dbStore.saveMember({ ...sessionUser, joinDate: nowIso }, { skipCloudSync: isSupabaseConfigured() });
+                    setRegSuccessMsg(
+                      `Votre demande d'accès VIP pour ${sessionUser.email} a bien été transmise. L'administrateur activera votre accès VIP sous 24 heures.`
+                    );
+                  }}
+                  className="w-full bg-[#f7c600] text-black font-display font-black text-xs uppercase py-2.5 rounded hover:bg-[#f7c600]/90 transition cursor-pointer"
+                >
+                  Demander l'accès VIP
                 </button>
               </div>
             ) : (

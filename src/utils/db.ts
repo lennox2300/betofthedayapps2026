@@ -1235,6 +1235,17 @@ export const dbStore = {
       let changed = false;
 
       const updated: SuperBankerItem[] = parsed.map((item) => {
+        const isSettled = item.resultStatus === 'win' || item.resultStatus === 'loss' || item.resultStatus === 'void';
+        const isLegacyExpired = !isSettled && (item.expiresAt !== null || item.resultStatus === 'archived');
+        if (isLegacyExpired) {
+          changed = true;
+          return {
+            ...item,
+            isActive: true,
+            resultStatus: 'live',
+            expiresAt: null,
+          };
+        }
         if (item.expiresAt !== null) {
           changed = true;
           return {
@@ -1268,6 +1279,9 @@ export const dbStore = {
     return items.filter(
       (item) =>
         item.isActive &&
+        item.resultStatus !== 'win' &&
+        item.resultStatus !== 'loss' &&
+        item.resultStatus !== 'void' &&
         Boolean(item.imageUrl && item.imageUrl.trim().length > 0)
     );
   },
@@ -1290,7 +1304,7 @@ export const dbStore = {
             ? {
                 ...existing,
                 isActive: false,
-                resultStatus: existing.resultStatus === 'live' ? ('archived' as const) : existing.resultStatus,
+                resultStatus: existing.resultStatus === 'live' ? ('pending' as const) : existing.resultStatus,
               }
             : existing
         )
@@ -1318,7 +1332,7 @@ export const dbStore = {
         ? {
             ...item,
             isActive: false,
-            resultStatus: item.resultStatus === 'live' ? ('archived' as const) : item.resultStatus,
+            resultStatus: item.resultStatus === 'live' ? ('pending' as const) : item.resultStatus,
           }
         : item
     );
