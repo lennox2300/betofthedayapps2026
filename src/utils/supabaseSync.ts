@@ -1,4 +1,4 @@
-import { supabase, isSupabaseConfigured } from './supabaseClient';
+import { supabase, supabaseUrl, isSupabaseConfigured } from './supabaseClient';
 import {
   AdsConfig,
   Broadcast,
@@ -9,10 +9,54 @@ import {
   SuperBankerItem,
   VipOpenConfig,
 } from '../types';
-import { SEASON_ARCHIVES_STORAGE_KEY } from './seasonArchive';
-import { SUPER_BANKER_ARCHIVES_STORAGE_KEY } from './superBankerArchive';
+import { SEASON_ARCHIVES_STORAGE_KEY, loadSeasonArchives } from './seasonArchive';
+import { SUPER_BANKER_ARCHIVES_STORAGE_KEY, loadSuperBankerArchives } from './superBankerArchive';
 
 export const DB_UPDATED_EVENT = 'betofday:db-updated';
+const ADMIN_EMAIL = 'mfktim@gmail.com';
+
+export interface SupabaseSyncDiagnostics {
+  configured: boolean;
+  supabaseUrl: string;
+  authenticatedEmail: string | null;
+  isAdminSession: boolean;
+  lastSyncAt: string | null;
+  lastError: string | null;
+  lastWriteError: string | null;
+  cloudCounts: {
+    picks: number;
+    superBankers: number;
+    broadcasts: number;
+    agents: number;
+    members: number;
+  };
+}
+
+let syncDiagnostics: SupabaseSyncDiagnostics = {
+  configured: isSupabaseConfigured(),
+  supabaseUrl,
+  authenticatedEmail: null,
+  isAdminSession: false,
+  lastSyncAt: null,
+  lastError: null,
+  lastWriteError: null,
+  cloudCounts: {
+    picks: 0,
+    superBankers: 0,
+    broadcasts: 0,
+    agents: 0,
+    members: 0,
+  },
+};
+
+export function getSupabaseSyncDiagnostics(): SupabaseSyncDiagnostics {
+  return {
+    ...syncDiagnostics,
+    configured: isSupabaseConfigured(),
+    supabaseUrl,
+    cloudCounts: { ...syncDiagnostics.cloudCounts },
+  };
+}
 
 let recomputeStatsCallback: (() => void) | null = null;
 let realtimeChannel: any = null;
@@ -28,6 +72,30 @@ function notifyLocalListeners(includeSuperBanker = false) {
   window.dispatchEvent(new CustomEvent(DB_UPDATED_EVENT));
   if (includeSuperBanker) {
     window.dispatchEvent(new CustomEvent('betofday:super-banker-updated'));
+  }
+}
+
+function safeReadLocalArray<T>(key: string): T[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as T[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function safeReadLocalObject<T>(key: string): T | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? (parsed as T) : null;
+  } catch {
+    return null;
   }
 }
 
@@ -107,8 +175,8 @@ function mapPickToRow(p: Pick) {
     agent_id: p.agentId,
     match_name: p.matchName,
     bet_type: p.betType,
-    odds: p.odds,
-    stake_units: p.stakeUnits,
+    odds: Number(p.odds) || 1.0,
+    stake_units: Math.round(Number(p.stakeUnits) || 0),
     status: p.status,
     analysis: p.analysis || '',
     date_time: p.dateTime,
@@ -214,12 +282,12 @@ function mapSuperBankerFromRow(r: any): SuperBankerItem {
 function mapSuperBankerToRow(item: SuperBankerItem) {
   return {
     id: item.id,
-    match_name: item.title,
-    title: item.title,
+    match_name: item.title || 'Super Banker',
+    title: item.title || 'Super Banker',
     sport: item.sport || 'foot',
-    odds: item.odds ?? 1.85,
-    stake_euros: item.stakeUnits ?? 100,
-    stake_units: item.stakeUnits ?? 100,
+    odds: Number(item.odds) || 1.85,
+    stake_euros: Number(item.stakeUnits) || 100,
+    stake_units: Number(item.stakeUnits) || 100,
     image_url: item.imageUrl,
     date_time: item.dateTime,
     expires_at: item.expiresAt,
@@ -235,7 +303,14 @@ function mapSuperBankerToRow(item: SuperBankerItem) {
 // =========================================================================
 
 export async function syncAllFromSupabase(): Promise<boolean> {
-  if (!isSupabaseConfigured() || typeof window === 'undefined') return false;
+  if (!isSupabaseConfigured() || typeof window === 'undefined') {
+    syncDiagnostics = {
+      ...syncDiagnostics,
+      configured: false,
+      lastError: 'VITE_SUPABASE_ANON_KEY manquant ou invalide.',
+    };
+    return false;
+  }
   if (syncInFlight) return syncInFlight;
 
   syncInFlight = (async () => {
@@ -249,26 +324,90 @@ export async function syncAllFromSupabase(): Promise<boolean> {
         supabase.auth.getSession(),
       ]);
 
+      const authEmail = sessionRes.data?.session?.user?.email?.trim().toLowerCase() || null;
+      const isAdmin = authEmail === ADMIN_EMAIL;
+
+      const errors: string[] = [];
+      if (agentsRes.error) errors.push(`agents: ${agentsRes.error.message}`);
+      if (picksRes.error) errors.push(`picks: ${picksRes.error.message}`);
+      if (broadcastsRes.error) errors.push(`broadcasts: ${broadcastsRes.error.message}`);
+      if (bankersRes.error) errors.push(`super_bankers: ${bankersRes.error.message}`);
+      if (configsRes.error) errors.push(`configs: ${configsRes.error.message}`);
+
       // Prevent one-time local wipe from discarding freshly pulled cloud data
       localStorage.setItem('betofday_clean_launch_20261201_v1', 'true');
       localStorage.setItem('betofday_picks_v4_seeded', 'true');
 
-      if (!agentsRes.error && Array.isArray(agentsRes.data) && agentsRes.data.length > 0) {
-        localStorage.setItem('betofday_agents', JSON.stringify(agentsRes.data.map(mapAgentFromRow)));
+      // Ensure agents exist before migrating picks
+      let cloudAgentsCount = Array.isArray(agentsRes.data) ? agentsRes.data.length : 0;
+      if (!agentsRes.error && Array.isArray(agentsRes.data)) {
+        if (agentsRes.data.length > 0) {
+          localStorage.setItem('betofday_agents', JSON.stringify(agentsRes.data.map(mapAgentFromRow)));
+        } else if (isAdmin) {
+          const localAgents = safeReadLocalArray<SportAgent>('betofday_agents');
+          if (localAgents.length > 0) {
+            const { error } = await supabase
+              .from('sport_agents')
+              .upsert(localAgents.map(mapAgentToRow), { onConflict: 'id' });
+            if (!error) cloudAgentsCount = localAgents.length;
+            else errors.push(`upload agents: ${error.message}`);
+          }
+        }
       }
 
+      // Picks: rescue local admin picks if Supabase picks table is still empty
+      let cloudPicksCount = Array.isArray(picksRes.data) ? picksRes.data.length : 0;
       if (!picksRes.error && Array.isArray(picksRes.data)) {
-        localStorage.setItem('betofday_picks_v3', JSON.stringify(picksRes.data.map(mapPickFromRow)));
+        const localPicks = safeReadLocalArray<Pick>('betofday_picks_v3').filter((p) => !p.id.startsWith('pick-fut'));
+        if (picksRes.data.length === 0 && isAdmin && localPicks.length > 0) {
+          const { error } = await supabase
+            .from('picks')
+            .upsert(localPicks.map(mapPickToRow), { onConflict: 'id' });
+          if (!error) {
+            cloudPicksCount = localPicks.length;
+          } else {
+            errors.push(`upload picks: ${error.message}`);
+          }
+        } else {
+          localStorage.setItem('betofday_picks_v3', JSON.stringify(picksRes.data.map(mapPickFromRow)));
+        }
       }
 
+      // Broadcasts: rescue local admin broadcasts if Supabase table is empty
+      let cloudBroadcastsCount = Array.isArray(broadcastsRes.data) ? broadcastsRes.data.length : 0;
       if (!broadcastsRes.error && Array.isArray(broadcastsRes.data)) {
-        localStorage.setItem('betofday_broadcasts', JSON.stringify(broadcastsRes.data.map(mapBroadcastFromRow)));
+        const localBroadcasts = safeReadLocalArray<Broadcast>('betofday_broadcasts');
+        if (broadcastsRes.data.length === 0 && isAdmin && localBroadcasts.length > 0) {
+          const { error } = await supabase
+            .from('broadcasts')
+            .upsert(localBroadcasts.map(mapBroadcastToRow), { onConflict: 'id' });
+          if (!error) {
+            cloudBroadcastsCount = localBroadcasts.length;
+          } else {
+            errors.push(`upload broadcasts: ${error.message}`);
+          }
+        } else {
+          localStorage.setItem('betofday_broadcasts', JSON.stringify(broadcastsRes.data.map(mapBroadcastFromRow)));
+        }
       }
 
+      // Super Bankers: rescue local admin super bankers if Supabase table is empty
       let syncedBankers: SuperBankerItem[] =
         !bankersRes.error && Array.isArray(bankersRes.data)
           ? bankersRes.data.map(mapSuperBankerFromRow)
           : [];
+      let cloudBankersCount = syncedBankers.length;
+
+      if (!bankersRes.error && syncedBankers.length === 0 && isAdmin) {
+        const localBankers = safeReadLocalArray<SuperBankerItem>('betofday_super_banker_v1').filter(
+          (b) => b.imageUrl && b.imageUrl !== '__LOCKED_VIP__'
+        );
+        if (localBankers.length > 0) {
+          await syncSuperBankersListToSupabase(localBankers);
+          syncedBankers = localBankers;
+          cloudBankersCount = localBankers.length;
+        }
+      }
 
       if (!configsRes.error && Array.isArray(configsRes.data)) {
         const cfgMap = new Map<string, any>();
@@ -276,13 +415,22 @@ export async function syncAllFromSupabase(): Promise<boolean> {
 
         if (cfgMap.has('ads')) {
           localStorage.setItem('betofday_ads', JSON.stringify(cfgMap.get('ads') as AdsConfig));
+        } else if (isAdmin) {
+          const localAds = safeReadLocalObject<AdsConfig>('betofday_ads');
+          if (localAds) void pushAppConfigToSupabase('ads', localAds);
         }
+
         if (cfgMap.has('vip_open')) {
           localStorage.setItem('betofday_vip_open', JSON.stringify(cfgMap.get('vip_open') as VipOpenConfig));
+        } else if (isAdmin) {
+          const localVipOpen = safeReadLocalObject<VipOpenConfig>('betofday_vip_open');
+          if (localVipOpen) void pushAppConfigToSupabase('vip_open', localVipOpen);
         }
+
         if (cfgMap.has('contact_email') && typeof cfgMap.get('contact_email') === 'string') {
           localStorage.setItem('betofday_contact_email', cfgMap.get('contact_email'));
         }
+
         if (cfgMap.has('season_archives')) {
           localStorage.setItem(SEASON_ARCHIVES_STORAGE_KEY, JSON.stringify(cfgMap.get('season_archives')));
         }
@@ -300,13 +448,16 @@ export async function syncAllFromSupabase(): Promise<boolean> {
             enabled: Boolean(pubNotif.enabled),
             oneSignal: {
               appId: String(pubNotif.appId || existing?.oneSignal?.appId || ''),
-              restApiKey: String(existing?.oneSignal?.restApiKey || ''),
+              restApiKey: '',
               safariWebId: String(pubNotif.safariWebId || existing?.oneSignal?.safariWebId || ''),
               isProduction: Boolean(pubNotif.isProduction ?? existing?.oneSignal?.isProduction),
             },
             automatic: pubNotif.automatic || existing?.automatic,
           };
           localStorage.setItem('betofday_notifications', JSON.stringify(merged));
+        } else if (isAdmin) {
+          const localNotif = safeReadLocalObject<NotificationsConfig>('betofday_notifications');
+          if (localNotif?.oneSignal?.appId) void pushNotificationsPublicToSupabase(localNotif);
         }
 
         // Merge locked VIP Super Banker teaser items when RLS hides private image_url from non-VIPs
@@ -339,19 +490,48 @@ export async function syncAllFromSupabase(): Promise<boolean> {
       }
 
       // Authenticated members list (RLS automatically filters own record vs full list for Admin)
+      let cloudMembersCount = 0;
       if (sessionRes.data?.session?.user) {
         const membersRes = await supabase.from('members').select('*').order('join_date', { ascending: false });
-        if (!membersRes.error && Array.isArray(membersRes.data) && membersRes.data.length > 0) {
-          localStorage.setItem('betofday_members', JSON.stringify(membersRes.data.map(mapMemberFromRow)));
+        if (!membersRes.error && Array.isArray(membersRes.data)) {
+          cloudMembersCount = membersRes.data.length;
+          if (membersRes.data.length > 0) {
+            localStorage.setItem('betofday_members', JSON.stringify(membersRes.data.map(mapMemberFromRow)));
+          }
+        } else if (membersRes.error) {
+          errors.push(`members: ${membersRes.error.message}`);
         }
       }
+
+      syncDiagnostics = {
+        configured: true,
+        supabaseUrl,
+        authenticatedEmail: authEmail,
+        isAdminSession: isAdmin,
+        lastSyncAt: new Date().toISOString(),
+        lastError: errors.length > 0 ? errors.join(' | ') : null,
+        lastWriteError: syncDiagnostics.lastWriteError,
+        cloudCounts: {
+          picks: cloudPicksCount,
+          superBankers: cloudBankersCount,
+          broadcasts: cloudBroadcastsCount,
+          agents: cloudAgentsCount,
+          members: cloudMembersCount,
+        },
+      };
 
       if (recomputeStatsCallback) {
         recomputeStatsCallback();
       }
       notifyLocalListeners(true);
-      return true;
-    } catch {
+      return errors.length === 0;
+    } catch (err: any) {
+      syncDiagnostics = {
+        ...syncDiagnostics,
+        configured: isSupabaseConfigured(),
+        lastError: err?.message || 'Erreur réseau Supabase.',
+      };
+      notifyLocalListeners(false);
       return false;
     } finally {
       syncInFlight = null;
@@ -420,93 +600,130 @@ export function subscribeToRealtimeUpdates(): () => void {
 }
 
 // =========================================================================
-// WRITE-THROUGH HELPERS TO SUPABASE
+// WRITE-THROUGH HELPERS TO SUPABASE (WITH DIAGNOSTIC ERROR REPORTING)
 // =========================================================================
+
+function recordWriteResult(context: string, error: { message?: string } | null) {
+  if (error) {
+    syncDiagnostics = {
+      ...syncDiagnostics,
+      lastWriteError: `${context}: ${error.message || 'Erreur Supabase'}`,
+    };
+  } else {
+    syncDiagnostics = {
+      ...syncDiagnostics,
+      lastWriteError: null,
+    };
+  }
+  notifyLocalListeners(false);
+}
 
 export async function pushAgentToSupabase(agent: SportAgent): Promise<void> {
   if (!isSupabaseConfigured()) return;
   try {
-    await supabase.from('sport_agents').upsert(mapAgentToRow(agent), { onConflict: 'id' });
-  } catch {
-    // non-blocking
+    const { error } = await supabase.from('sport_agents').upsert(mapAgentToRow(agent), { onConflict: 'id' });
+    recordWriteResult('sport_agents', error);
+  } catch (e: any) {
+    recordWriteResult('sport_agents', { message: e?.message });
   }
 }
 
 export async function pushPickToSupabase(pick: Pick): Promise<void> {
   if (!isSupabaseConfigured()) return;
   try {
-    await supabase.from('picks').upsert(mapPickToRow(pick), { onConflict: 'id' });
-  } catch {
-    // non-blocking
+    const { error } = await supabase.from('picks').upsert(mapPickToRow(pick), { onConflict: 'id' });
+    if (error) {
+      recordWriteResult('picks', error);
+    } else {
+      syncDiagnostics = {
+        ...syncDiagnostics,
+        lastWriteError: null,
+        cloudCounts: { ...syncDiagnostics.cloudCounts, picks: Math.max(1, syncDiagnostics.cloudCounts.picks) },
+      };
+      notifyLocalListeners(false);
+    }
+  } catch (e: any) {
+    recordWriteResult('picks', { message: e?.message });
   }
 }
 
 export async function deletePickFromSupabase(id: string): Promise<void> {
   if (!isSupabaseConfigured()) return;
   try {
-    await supabase.from('picks').delete().eq('id', id);
-  } catch {
-    // non-blocking
+    const { error } = await supabase.from('picks').delete().eq('id', id);
+    recordWriteResult('picks delete', error);
+  } catch (e: any) {
+    recordWriteResult('picks delete', { message: e?.message });
   }
 }
 
 export async function clearAllPicksInSupabase(): Promise<void> {
   if (!isSupabaseConfigured()) return;
   try {
-    await supabase.from('picks').delete().neq('id', '');
-  } catch {
-    // non-blocking
+    const { error } = await supabase.from('picks').delete().neq('id', '');
+    recordWriteResult('picks clear', error);
+  } catch (e: any) {
+    recordWriteResult('picks clear', { message: e?.message });
   }
 }
 
 export async function pushBroadcastToSupabase(broadcast: Broadcast): Promise<void> {
   if (!isSupabaseConfigured()) return;
   try {
-    await supabase.from('broadcasts').upsert(mapBroadcastToRow(broadcast), { onConflict: 'id' });
-  } catch {
-    // non-blocking
+    const { error } = await supabase.from('broadcasts').upsert(mapBroadcastToRow(broadcast), { onConflict: 'id' });
+    recordWriteResult('broadcasts', error);
+  } catch (e: any) {
+    recordWriteResult('broadcasts', { message: e?.message });
   }
 }
 
 export async function deleteBroadcastFromSupabase(id: string): Promise<void> {
   if (!isSupabaseConfigured()) return;
   try {
-    await supabase.from('broadcasts').delete().eq('id', id);
-  } catch {
-    // non-blocking
+    const { error } = await supabase.from('broadcasts').delete().eq('id', id);
+    recordWriteResult('broadcasts delete', error);
+  } catch (e: any) {
+    recordWriteResult('broadcasts delete', { message: e?.message });
   }
 }
 
 export async function pushMemberToSupabase(member: Member): Promise<void> {
   if (!isSupabaseConfigured()) return;
   try {
-    await supabase.from('members').upsert(mapMemberToRow(member), { onConflict: 'id' });
-  } catch {
-    // non-blocking
+    const { error } = await supabase.from('members').upsert(mapMemberToRow(member), { onConflict: 'id' });
+    recordWriteResult('members', error);
+  } catch (e: any) {
+    recordWriteResult('members', { message: e?.message });
   }
 }
 
 export async function deleteMemberFromSupabase(id: string): Promise<void> {
   if (!isSupabaseConfigured()) return;
   try {
-    await supabase.from('members').delete().eq('id', id);
-  } catch {
-    // non-blocking
+    const { error } = await supabase.from('members').delete().eq('id', id);
+    recordWriteResult('members delete', error);
+  } catch (e: any) {
+    recordWriteResult('members delete', { message: e?.message });
   }
 }
 
 export async function syncSuperBankersListToSupabase(allItems: SuperBankerItem[]): Promise<void> {
   if (!isSupabaseConfigured()) return;
   try {
-    if (allItems.length > 0) {
-      await supabase
+    const validItems = allItems.filter((i) => i.imageUrl && i.imageUrl !== '__LOCKED_VIP__');
+    if (validItems.length > 0) {
+      const { error } = await supabase
         .from('super_bankers')
-        .upsert(allItems.map(mapSuperBankerToRow), { onConflict: 'id' });
+        .upsert(validItems.map(mapSuperBankerToRow), { onConflict: 'id' });
+      if (error) {
+        recordWriteResult('super_bankers', error);
+        return;
+      }
     }
 
     // Update safe public teaser (never exposes image_url)
     const nowMs = Date.now();
-    const activeTeasers = allItems
+    const activeTeasers = validItems
       .filter((i) => i.isActive && (!i.expiresAt || new Date(i.expiresAt).getTime() > nowMs))
       .map((i) => ({
         id: i.id,
@@ -521,8 +738,9 @@ export async function syncSuperBankersListToSupabase(allItems: SuperBankerItem[]
         createdAt: i.createdAt,
       }));
     await pushAppConfigToSupabase('superbanker_public_teaser', activeTeasers);
-  } catch {
-    // non-blocking
+    recordWriteResult('super_bankers', null);
+  } catch (e: any) {
+    recordWriteResult('super_bankers', { message: e?.message });
   }
 }
 
@@ -532,19 +750,24 @@ export async function deleteSuperBankerFromSupabase(
 ): Promise<void> {
   if (!isSupabaseConfigured()) return;
   try {
-    await supabase.from('super_bankers').delete().eq('id', id);
+    const { error } = await supabase.from('super_bankers').delete().eq('id', id);
+    if (error) {
+      recordWriteResult('super_bankers delete', error);
+      return;
+    }
     await syncSuperBankersListToSupabase(remainingItems);
-  } catch {
-    // non-blocking
+  } catch (e: any) {
+    recordWriteResult('super_bankers delete', { message: e?.message });
   }
 }
 
 export async function pushAppConfigToSupabase(key: string, value: unknown): Promise<void> {
   if (!isSupabaseConfigured()) return;
   try {
-    await supabase.from('app_configurations').upsert({ key, value }, { onConflict: 'key' });
-  } catch {
-    // non-blocking
+    const { error } = await supabase.from('app_configurations').upsert({ key, value }, { onConflict: 'key' });
+    recordWriteResult(`config:${key}`, error);
+  } catch (e: any) {
+    recordWriteResult(`config:${key}`, { message: e?.message });
   }
 }
 
@@ -558,4 +781,118 @@ export async function pushNotificationsPublicToSupabase(config: NotificationsCon
     automatic: config.automatic,
   };
   await pushAppConfigToSupabase('notifications_public', safePayload);
+}
+
+// =========================================================================
+// MANUAL FORCE PUSH (LOCAL PC -> SUPABASE) FOR ADMIN DIAGNOSTICS
+// =========================================================================
+
+export async function forcePushAllLocalToSupabase(): Promise<{ ok: boolean; message: string }> {
+  if (!isSupabaseConfigured()) {
+    return {
+      ok: false,
+      message: 'Clé VITE_SUPABASE_ANON_KEY absente sur ce déploiement Netlify.',
+    };
+  }
+
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+  const email = session?.user?.email?.trim().toLowerCase() || '';
+
+  if (email !== ADMIN_EMAIL) {
+    return {
+      ok: false,
+      message: email
+        ? `Connecté en tant que ${email} (seul ${ADMIN_EMAIL} peut synchroniser vers Supabase).`
+        : 'Aucune session Supabase Auth active. Déconnectez-vous et reconnectez-vous avec mfktim@gmail.com.',
+    };
+  }
+
+  const errors: string[] = [];
+
+  const localAgents = safeReadLocalArray<SportAgent>('betofday_agents');
+  if (localAgents.length > 0) {
+    const { error } = await supabase.from('sport_agents').upsert(localAgents.map(mapAgentToRow), { onConflict: 'id' });
+    if (error) errors.push(`Agents: ${error.message}`);
+  }
+
+  const localPicks = safeReadLocalArray<Pick>('betofday_picks_v3').filter((p) => !p.id.startsWith('pick-fut'));
+  if (localPicks.length > 0) {
+    const { error } = await supabase.from('picks').upsert(localPicks.map(mapPickToRow), { onConflict: 'id' });
+    if (error) errors.push(`Pronos: ${error.message}`);
+  }
+
+  const localBankers = safeReadLocalArray<SuperBankerItem>('betofday_super_banker_v1').filter(
+    (b) => b.imageUrl && b.imageUrl !== '__LOCKED_VIP__'
+  );
+  if (localBankers.length > 0) {
+    const { error } = await supabase
+      .from('super_bankers')
+      .upsert(localBankers.map(mapSuperBankerToRow), { onConflict: 'id' });
+    if (error) errors.push(`Super Banker: ${error.message}`);
+    const nowMs = Date.now();
+    const activeTeasers = localBankers
+      .filter((i) => i.isActive && (!i.expiresAt || new Date(i.expiresAt).getTime() > nowMs))
+      .map((i) => ({
+        id: i.id,
+        title: i.title,
+        sport: i.sport,
+        dateTime: i.dateTime,
+        odds: i.odds,
+        stakeUnits: i.stakeUnits,
+        isVip: i.isVip,
+        isActive: true,
+        expiresAt: i.expiresAt,
+        createdAt: i.createdAt,
+      }));
+    const { error: tErr } = await supabase
+      .from('app_configurations')
+      .upsert({ key: 'superbanker_public_teaser', value: activeTeasers }, { onConflict: 'key' });
+    if (tErr) errors.push(`Teaser VIP: ${tErr.message}`);
+  }
+
+  const localBroadcasts = safeReadLocalArray<Broadcast>('betofday_broadcasts');
+  if (localBroadcasts.length > 0) {
+    const { error } = await supabase
+      .from('broadcasts')
+      .upsert(localBroadcasts.map(mapBroadcastToRow), { onConflict: 'id' });
+    if (error) errors.push(`Actus: ${error.message}`);
+  }
+
+  const localAds = safeReadLocalObject<AdsConfig>('betofday_ads');
+  if (localAds) {
+    await supabase.from('app_configurations').upsert({ key: 'ads', value: localAds }, { onConflict: 'key' });
+  }
+  const localVipOpen = safeReadLocalObject<VipOpenConfig>('betofday_vip_open');
+  if (localVipOpen) {
+    await supabase.from('app_configurations').upsert({ key: 'vip_open', value: localVipOpen }, { onConflict: 'key' });
+  }
+  const localNotif = safeReadLocalObject<NotificationsConfig>('betofday_notifications');
+  if (localNotif) {
+    await pushNotificationsPublicToSupabase(localNotif);
+  }
+  const seasonArchives = loadSeasonArchives();
+  if (Object.keys(seasonArchives).length > 0) {
+    await pushAppConfigToSupabase('season_archives', seasonArchives);
+  }
+  const sbArchives = loadSuperBankerArchives();
+  if (Object.keys(sbArchives).length > 0) {
+    await pushAppConfigToSupabase('superbanker_archives', sbArchives);
+  }
+
+  await syncAllFromSupabase();
+
+  if (errors.length > 0) {
+    return {
+      ok: false,
+      message: `Erreur Supabase : ${errors.join(' | ')}`,
+    };
+  }
+
+  const d = getSupabaseSyncDiagnostics();
+  return {
+    ok: true,
+    message: `Synchronisé avec Supabase : ${d.cloudCounts.picks} prono(s), ${d.cloudCounts.superBankers} ticket(s) Super Banker, ${d.cloudCounts.broadcasts} actu(s).`,
+  };
 }

@@ -4,8 +4,13 @@ import { createClient } from '@supabase/supabase-js';
 const SUPABASE_PROJECT_URL = 'https://ionezxlqdjhviugozwme.supabase.co';
 
 const env = (import.meta as any).env || {};
-export const supabaseUrl = env.VITE_SUPABASE_URL || SUPABASE_PROJECT_URL;
-export const supabaseAnonKey = env.VITE_SUPABASE_ANON_KEY || '';
+const cleanEnvVal = (v: unknown) =>
+  String(v || '')
+    .trim()
+    .replace(/^["']|["']$/g, '');
+
+export const supabaseUrl = cleanEnvVal(env.VITE_SUPABASE_URL) || SUPABASE_PROJECT_URL;
+export const supabaseAnonKey = cleanEnvVal(env.VITE_SUPABASE_ANON_KEY);
 
 // Create and export the Supabase client
 export const supabase = createClient(supabaseUrl, supabaseAnonKey || 'dummy-anon-key-placeholder');

@@ -18,14 +18,19 @@ import { Pick, Member, SportAgent, PlatformStats, SportAgentId, SubscriptionDura
 import { 
   Users, TrendingUp, PlusCircle, Check, X, Trash2, Shield, Edit,
   Award, AlertTriangle, FileText, Search, Filter, AlertCircle, Clock, LogOut, LayoutDashboard, Volume2, Image as ImageIcon,
-  RefreshCw, DollarSign, Megaphone, ChevronDown, ChevronUp, Bell, Zap, Upload
+  RefreshCw, DollarSign, Megaphone, ChevronDown, ChevronUp, Bell, Zap, Upload, Cloud, CheckCircle2
 } from 'lucide-react';
 import { AdminSuperBankerTab } from './AdminSuperBankerTab';
 import { compressScreenshotFile } from '../utils/superBankerUtils';
 import { SiteIdentityPanel } from './SiteIdentityPanel';
 import { UsSportIcon } from './UsSportIcon';
 import { FooterPageKey } from '../utils/siteBranding';
-import { DB_UPDATED_EVENT } from '../utils/supabaseSync';
+import {
+  DB_UPDATED_EVENT,
+  forcePushAllLocalToSupabase,
+  getSupabaseSyncDiagnostics,
+  SupabaseSyncDiagnostics,
+} from '../utils/supabaseSync';
 import {
   sendPushNotification,
   triggerAutoPushForBroadcast,
@@ -690,6 +695,9 @@ const autoAbbreviateTeam = (name: string): string => {
   const [newBroadcastIsAnalysis, setNewBroadcastIsAnalysis] = useState(false);
   const [editingBroadcastId, setEditingBroadcastId] = useState<string | null>(null);
   const [contactEmail, setContactEmail] = useState(() => dbStore.getContactEmail());
+  const [syncDiag, setSyncDiag] = useState<SupabaseSyncDiagnostics>(() => getSupabaseSyncDiagnostics());
+  const [manualSyncing, setManualSyncing] = useState(false);
+  const [manualSyncFeedback, setManualSyncFeedback] = useState<{ ok: boolean; message: string } | null>(null);
 
   // Reload statistics inside Admin
   const refreshAdminData = () => {
@@ -702,6 +710,25 @@ const autoAbbreviateTeam = (name: string): string => {
     setMonetisation(dbStore.getMonetisationConfig());
     setAds(dbStore.getAdsConfig());
     setVipOpenConfig(dbStore.getVipOpenConfig());
+    setSyncDiag(getSupabaseSyncDiagnostics());
+  };
+
+  const handleManualSyncToCloud = async () => {
+    if (manualSyncing) return;
+    setManualSyncing(true);
+    setManualSyncFeedback(null);
+    try {
+      const res = await forcePushAllLocalToSupabase();
+      setManualSyncFeedback(res);
+      refreshAdminData();
+    } catch (err: any) {
+      setManualSyncFeedback({
+        ok: false,
+        message: err?.message || 'Erreur inattendue lors de la synchronisation.',
+      });
+    } finally {
+      setManualSyncing(false);
+    }
   };
 
   const handleOpenVipForAll = (customVal?: number, customUnit?: 'hours' | 'days') => {
@@ -1356,6 +1383,89 @@ const autoAbbreviateTeam = (name: string): string => {
 
       {/* ADMIN WORKSPACE VIEW */}
       <main className="flex-1 min-w-0 w-full p-4 sm:p-5 overflow-x-clip max-w-7xl pb-20">
+        {!isTipster && (
+          <div
+            className={`mb-5 rounded-xl border px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 ${
+              !syncDiag.configured || syncDiag.lastWriteError || syncDiag.lastError
+                ? 'bg-red-500/10 border-red-500/35'
+                : !syncDiag.isAdminSession
+                  ? 'bg-amber-500/10 border-amber-500/35'
+                  : 'bg-[#151518] border-[#27272c]'
+            }`}
+          >
+            <div className="flex items-start sm:items-center gap-3 min-w-0">
+              <div
+                className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border ${
+                  !syncDiag.configured || syncDiag.lastWriteError || syncDiag.lastError
+                    ? 'bg-red-500/15 border-red-500/40 text-red-400'
+                    : !syncDiag.isAdminSession
+                      ? 'bg-amber-500/15 border-amber-500/40 text-amber-400'
+                      : 'bg-emerald-500/15 border-emerald-500/35 text-emerald-400'
+                }`}
+              >
+                {!syncDiag.configured || syncDiag.lastWriteError || syncDiag.lastError ? (
+                  <AlertTriangle size={15} />
+                ) : syncDiag.isAdminSession ? (
+                  <CheckCircle2 size={15} />
+                ) : (
+                  <Cloud size={15} />
+                )}
+              </div>
+
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[11px] font-mono font-black uppercase tracking-wider text-white">
+                    Synchronisation Cloud Supabase
+                  </span>
+                  {syncDiag.configured && syncDiag.isAdminSession && !syncDiag.lastWriteError && !syncDiag.lastError && (
+                    <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                      Actif · {syncDiag.cloudCounts.picks} prono(s) · {syncDiag.cloudCounts.superBankers} Super Banker · {syncDiag.cloudCounts.broadcasts} actu(s)
+                    </span>
+                  )}
+                </div>
+
+                {!syncDiag.configured ? (
+                  <p className="text-[11px] text-red-300 mt-0.5 font-mono">
+                    Clé VITE_SUPABASE_ANON_KEY ou VITE_SUPABASE_URL manquante sur ce déploiement Netlify — les téléphones ne peuvent pas recevoir vos publications.
+                  </p>
+                ) : !syncDiag.isAdminSession ? (
+                  <p className="text-[11px] text-amber-200 mt-0.5 font-mono">
+                    Session Cloud admin inactive ({syncDiag.authenticatedEmail || 'non connecté à Supabase'}) sur {syncDiag.supabaseUrl}. Déconnectez-vous et reconnectez-vous avec mfktim@gmail.com.
+                  </p>
+                ) : syncDiag.lastWriteError || syncDiag.lastError ? (
+                  <p className="text-[11px] text-red-300 mt-0.5 font-mono break-words">
+                    Erreur Cloud ({syncDiag.supabaseUrl}) : {syncDiag.lastWriteError || syncDiag.lastError}
+                  </p>
+                ) : (
+                  <p className="text-[11px] text-[#9aa7bd] mt-0.5 font-mono">
+                    Connecté en tant que {syncDiag.authenticatedEmail} ({syncDiag.supabaseUrl}) — vos publications apparaissent automatiquement sur tous les téléphones.
+                  </p>
+                )}
+
+                {manualSyncFeedback && (
+                  <p
+                    className={`text-[11px] font-mono font-bold mt-1 ${
+                      manualSyncFeedback.ok ? 'text-emerald-300' : 'text-red-300'
+                    }`}
+                  >
+                    {manualSyncFeedback.message}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <button
+              type="button"
+              id="btn-force-cloud-sync"
+              onClick={handleManualSyncToCloud}
+              disabled={manualSyncing || !syncDiag.configured}
+              className="px-3.5 py-2 rounded-lg bg-[#ffcc4d] hover:bg-[#ffd873] disabled:opacity-50 text-[#0e0e11] text-[11px] font-mono font-black uppercase tracking-wider flex items-center justify-center gap-1.5 shrink-0 transition cursor-pointer"
+            >
+              <RefreshCw size={12} className={manualSyncing ? 'animate-spin' : ''} />
+              {manualSyncing ? 'Synchronisation...' : 'Synchroniser PC → Téléphone'}
+            </button>
+          </div>
+        )}
         
         {/* TAB 1 — GLOBAL DASHBOARD */}
         {activeSubTab === 'dashboard' && (

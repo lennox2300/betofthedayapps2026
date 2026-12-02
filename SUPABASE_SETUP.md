@@ -13,15 +13,15 @@ Ce guide contient toutes les instructions et le code nécessaire pour déployer 
 
 ---
 
-## 🗄️ Étape 2 : Créer les Tables SQL (SQL Editor)
+## 🗄️ Étape 2 : Créer les Tables SQL + Sécurité RLS (Un seul script complet)
 
-Dans votre projet Supabase, allez dans le menu vertical gauche et cliquez sur **SQL Editor**, puis sur **"New Query"**. Copiez-collez l'intégralité du script SQL ci-dessous et cliquez sur **"Run"** :
+Dans votre projet Supabase (vérifiez bien que l'URL de votre projet correspond à `VITE_SUPABASE_URL`, par ex. `ionezxlqdjhviugozwme`), allez dans le menu gauche → **SQL Editor** → **"New Query"**. Copiez-collez l'intégralité du script SQL ci-dessous et cliquez sur **"Run"** :
 
 ```sql
 -- =====================================================================
 -- 1. TABLE : members (Membres & Admin)
 -- =====================================================================
-CREATE TABLE IF NOT EXISTS members (
+CREATE TABLE IF NOT EXISTS public.members (
     id TEXT PRIMARY KEY,
     first_name TEXT NOT NULL,
     last_name TEXT NOT NULL,
@@ -37,7 +37,7 @@ CREATE TABLE IF NOT EXISTS members (
 -- =====================================================================
 -- 2. TABLE : sport_agents (Les Tipsters)
 -- =====================================================================
-CREATE TABLE IF NOT EXISTS sport_agents (
+CREATE TABLE IF NOT EXISTS public.sport_agents (
     id TEXT PRIMARY KEY CHECK (id IN ('nba', 'foot', 'safe')),
     name TEXT NOT NULL,
     avatar TEXT NOT NULL,
@@ -47,7 +47,7 @@ CREATE TABLE IF NOT EXISTS sport_agents (
     roi NUMERIC DEFAULT 0.0,
     bankroll_units NUMERIC DEFAULT 3333.3,
     streak TEXT DEFAULT '0-',
-    recent_picks TEXT[] DEFAULT '{}', -- stocke la liste ('W' ou 'L')
+    recent_picks TEXT[] DEFAULT '{}',
     system_instructions TEXT,
     facebook_url TEXT,
     twitter_url TEXT,
@@ -57,8 +57,7 @@ CREATE TABLE IF NOT EXISTS sport_agents (
     telegram_url TEXT
 );
 
--- Insérer les agents initiaux s'ils n'existent pas
-INSERT INTO sport_agents (id, name, avatar, specialty, description, success_rate, roi, bankroll_units, streak, recent_picks, system_instructions, facebook_url, twitter_url, instagram_url, tiktok_url, youtube_url, telegram_url)
+INSERT INTO public.sport_agents (id, name, avatar, specialty, description, success_rate, roi, bankroll_units, streak, recent_picks, system_instructions, facebook_url, twitter_url, instagram_url, tiktok_url, youtube_url, telegram_url)
 VALUES 
 ('foot', 'Frank', 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=150&q=80', 'Sûreté & Analyses (Tipster 1)', 'Analyste senior de notre équipe. Approche stratégique basée sur la forme physique consolidée et les dynamiques de vestiaires.', 74, 12.4, 3333, '3-', '{}', 'tu es Frank...', 'https://facebook.com', 'https://x.com', 'https://instagram.com', 'https://tiktok.com', 'https://youtube.com', 'https://t.me/'),
 ('nba', 'Andy', 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=150&q=80', 'Projections & Statistiques (Tipster 2)', 'Ancien chercheur en modèle de probabilités. Chasseur d''anomalies de cotes mondiales sur tous types de sports.', 69, 9.8, 3333, '2-', '{}', 'tu es Andy...', 'https://facebook.com', 'https://x.com', 'https://instagram.com', 'https://tiktok.com', 'https://youtube.com', 'https://t.me/'),
@@ -68,9 +67,9 @@ ON CONFLICT (id) DO NOTHING;
 -- =====================================================================
 -- 3. TABLE : picks (Pronostics)
 -- =====================================================================
-CREATE TABLE IF NOT EXISTS picks (
+CREATE TABLE IF NOT EXISTS public.picks (
     id TEXT PRIMARY KEY,
-    agent_id TEXT NOT NULL REFERENCES sport_agents(id) ON DELETE CASCADE,
+    agent_id TEXT NOT NULL REFERENCES public.sport_agents(id) ON DELETE CASCADE,
     match_name TEXT NOT NULL,
     bet_type TEXT NOT NULL,
     odds NUMERIC NOT NULL,
@@ -82,13 +81,12 @@ CREATE TABLE IF NOT EXISTS picks (
     sport TEXT NOT NULL,
     pick_type TEXT NOT NULL CHECK (pick_type IN ('simple', 'combiné', 'perso')),
     league TEXT,
-    selections JSONB DEFAULT '[]'::jsonb, -- contient les sélections pour les combinés
+    selections JSONB DEFAULT '[]'::jsonb,
     score TEXT,
     image_url TEXT,
     ticket_title TEXT
 );
 
--- Mise à jour non destructive si la table picks existe déjà
 ALTER TABLE public.picks ADD COLUMN IF NOT EXISTS image_url TEXT;
 ALTER TABLE public.picks ADD COLUMN IF NOT EXISTS ticket_title TEXT;
 ALTER TABLE public.picks DROP CONSTRAINT IF EXISTS picks_status_check;
@@ -99,9 +97,9 @@ ALTER TABLE public.picks ADD CONSTRAINT picks_pick_type_check CHECK (pick_type I
 -- =====================================================================
 -- 4. TABLE : broadcasts (Canal Telegram / Infos)
 -- =====================================================================
-CREATE TABLE IF NOT EXISTS broadcasts (
+CREATE TABLE IF NOT EXISTS public.broadcasts (
     id TEXT PRIMARY KEY,
-    agent_id TEXT REFERENCES sport_agents(id) ON DELETE SET NULL,
+    agent_id TEXT REFERENCES public.sport_agents(id) ON DELETE SET NULL,
     title TEXT NOT NULL,
     content TEXT NOT NULL,
     image_url TEXT,
@@ -116,11 +114,11 @@ CREATE TABLE IF NOT EXISTS broadcasts (
 );
 
 -- =====================================================================
--- 5. TABLE : chat_messages (Messages d'intelligence artificielle)
+-- 5. TABLE : chat_messages
 -- =====================================================================
-CREATE TABLE IF NOT EXISTS chat_messages (
+CREATE TABLE IF NOT EXISTS public.chat_messages (
     id TEXT PRIMARY KEY,
-    agent_id TEXT NOT NULL REFERENCES sport_agents(id) ON DELETE CASCADE,
+    agent_id TEXT NOT NULL REFERENCES public.sport_agents(id) ON DELETE CASCADE,
     sender TEXT NOT NULL CHECK (sender IN ('user', 'agent')),
     content TEXT NOT NULL,
     timestamp TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
@@ -129,7 +127,7 @@ CREATE TABLE IF NOT EXISTS chat_messages (
 -- =====================================================================
 -- 6. TABLE : super_bankers (Tickets VIP Live & Archives)
 -- =====================================================================
-CREATE TABLE IF NOT EXISTS super_bankers (
+CREATE TABLE IF NOT EXISTS public.super_bankers (
     id TEXT PRIMARY KEY,
     match_name TEXT NOT NULL,
     title TEXT,
@@ -142,11 +140,10 @@ CREATE TABLE IF NOT EXISTS super_bankers (
     expires_at TIMESTAMP WITH TIME ZONE,
     is_vip BOOLEAN DEFAULT TRUE,
     is_active BOOLEAN DEFAULT TRUE,
-    result_status TEXT NOT NULL DEFAULT 'live' CHECK (result_status IN ('live', 'win', 'loss', 'void', 'refund', 'archived')),
+    result_status TEXT NOT NULL DEFAULT 'live' CHECK (result_status IN ('live', 'win', 'loss', 'void', 'refund', 'archived', 'pending')),
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
 
--- Mise à jour non destructive si la table super_bankers existe déjà
 ALTER TABLE public.super_bankers ADD COLUMN IF NOT EXISTS title TEXT;
 ALTER TABLE public.super_bankers ADD COLUMN IF NOT EXISTS stake_units NUMERIC;
 ALTER TABLE public.super_bankers ADD COLUMN IF NOT EXISTS is_vip BOOLEAN DEFAULT TRUE;
@@ -157,31 +154,24 @@ ALTER TABLE public.super_bankers ADD CONSTRAINT super_bankers_result_status_chec
 -- =====================================================================
 -- 7. TABLE : app_configurations & logo_catalog
 -- =====================================================================
-CREATE TABLE IF NOT EXISTS app_configurations (
-    key TEXT PRIMARY KEY, -- 'ads', 'site_config' (NE JAMAIS stocker de clés secrètes Stripe/PayPal/OneSignal ici)
+CREATE TABLE IF NOT EXISTS public.app_configurations (
+    key TEXT PRIMARY KEY,
     value JSONB NOT NULL
 );
 
-CREATE TABLE IF NOT EXISTS logo_catalog (
+CREATE TABLE IF NOT EXISTS public.logo_catalog (
     id TEXT PRIMARY KEY,
     catalog JSONB NOT NULL DEFAULT '[]'::jsonb,
     standalone_teams JSONB NOT NULL DEFAULT '{}'::jsonb,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
-```
 
----
+-- Permissions API de base (sécurisées ci-dessous par RLS)
+GRANT USAGE ON SCHEMA public TO anon, authenticated;
+GRANT ALL ON ALL TABLES IN SCHEMA public TO anon, authenticated;
 
-## 🔒 Étape 2.5 : Politiques de Sécurité Supabase (Row Level Security - RLS Strict)
-
-Exécutez ce script complet dans le **SQL Editor** de Supabase. Il garantit :
-- Aucun visiteur ne peut lire les e-mails des autres membres ni les configurations privées.
-- Un membre ne peut lire/modifier que ses propres infos de base et **ne peut jamais s'auto-attribuer le rôle `admin`, `tipster` ou `VIP actif`** (bloqué par RLS + Trigger PostgreSQL).
-- Seul l'administrateur vérifié par JWT (`mfktim@gmail.com`) peut créer, modifier ou supprimer les pronostics, membres, tickets, paramètres et images Storage (et les tipsters actifs uniquement sur leur propre agent).
-
-```sql
 -- =====================================================================
--- FONCTIONS D'AUTORISATION SERVEUR (JWT & Base de données)
+-- 8. FONCTIONS D'AUTORISATION SERVEUR (JWT & Base de données)
 -- =====================================================================
 CREATE OR REPLACE FUNCTION public.is_admin()
 RETURNS BOOLEAN
@@ -225,7 +215,7 @@ AS $$
 $$;
 
 -- =====================================================================
--- ACTIVER LE RLS SUR TOUTES LES TABLES
+-- 9. ACTIVER LE RLS & POLITIQUES (100% IDEMPOTENT)
 -- =====================================================================
 ALTER TABLE public.members ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.sport_agents ENABLE ROW LEVEL SECURITY;
@@ -236,31 +226,18 @@ ALTER TABLE public.chat_messages ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.app_configurations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.logo_catalog ENABLE ROW LEVEL SECURITY;
 
--- Nettoyage d'éventuelles anciennes politiques permissives
+-- Nettoyage
 DROP POLICY IF EXISTS "Lecture publique pour tous" ON public.members;
 DROP POLICY IF EXISTS "Modifications réservées aux admins connectés" ON public.members;
-DROP POLICY IF EXISTS "Lecture publique pour tous" ON public.sport_agents;
-DROP POLICY IF EXISTS "Modifications réservées aux admins connectés" ON public.sport_agents;
-DROP POLICY IF EXISTS "Lecture publique pour tous" ON public.picks;
-DROP POLICY IF EXISTS "Modifications réservées aux admins connectés" ON public.picks;
-DROP POLICY IF EXISTS "Lecture publique pour tous" ON public.broadcasts;
-DROP POLICY IF EXISTS "Modifications réservées aux admins connectés" ON public.broadcasts;
-DROP POLICY IF EXISTS "Lecture publique pour tous" ON public.chat_messages;
-DROP POLICY IF EXISTS "Modifications réservées aux admins connectés" ON public.chat_messages;
-DROP POLICY IF EXISTS "Lecture publique pour tous" ON public.app_configurations;
-DROP POLICY IF EXISTS "Modifications réservées aux admins connectés" ON public.app_configurations;
+DROP POLICY IF EXISTS "members_select_own_or_admin" ON public.members;
+DROP POLICY IF EXISTS "members_insert_self_pending" ON public.members;
+DROP POLICY IF EXISTS "members_update_own_or_admin" ON public.members;
+DROP POLICY IF EXISTS "members_delete_admin_only" ON public.members;
 
--- =====================================================================
--- 1. MEMBERS : confidentialité + anti-auto-promotion
--- =====================================================================
 CREATE POLICY "members_select_own_or_admin" ON public.members
   FOR SELECT TO authenticated
-  USING (
-    public.is_admin()
-    OR LOWER(email) = LOWER(COALESCE(auth.jwt() ->> 'email', ''))
-  );
+  USING (public.is_admin() OR LOWER(email) = LOWER(COALESCE(auth.jwt() ->> 'email', '')));
 
--- Inscription autorisée uniquement pour son propre email en statut pending_approval (non VIP, non tipster)
 CREATE POLICY "members_insert_self_pending" ON public.members
   FOR INSERT TO authenticated
   WITH CHECK (
@@ -273,23 +250,15 @@ CREATE POLICY "members_insert_self_pending" ON public.members
     )
   );
 
--- L'utilisateur ne peut modifier que son propre profil (prénom/nom) ; l'admin peut tout gérer
 CREATE POLICY "members_update_own_or_admin" ON public.members
   FOR UPDATE TO authenticated
-  USING (
-    public.is_admin()
-    OR LOWER(email) = LOWER(COALESCE(auth.jwt() ->> 'email', ''))
-  )
-  WITH CHECK (
-    public.is_admin()
-    OR LOWER(email) = LOWER(COALESCE(auth.jwt() ->> 'email', ''))
-  );
+  USING (public.is_admin() OR LOWER(email) = LOWER(COALESCE(auth.jwt() ->> 'email', '')))
+  WITH CHECK (public.is_admin() OR LOWER(email) = LOWER(COALESCE(auth.jwt() ->> 'email', '')));
 
 CREATE POLICY "members_delete_admin_only" ON public.members
   FOR DELETE TO authenticated
   USING (public.is_admin());
 
--- Trigger anti-escalade : empêche tout utilisateur non-admin de modifier status, is_tipster, expiration, duration
 CREATE OR REPLACE FUNCTION public.prevent_member_privilege_escalation()
 RETURNS TRIGGER
 LANGUAGE plpgsql
@@ -315,9 +284,12 @@ CREATE TRIGGER trg_prevent_member_privilege_escalation
   FOR EACH ROW
   EXECUTE FUNCTION public.prevent_member_privilege_escalation();
 
--- =====================================================================
--- 2. SPORT_AGENTS : lecture publique, écriture admin
--- =====================================================================
+-- SPORT_AGENTS
+DROP POLICY IF EXISTS "Lecture publique pour tous" ON public.sport_agents;
+DROP POLICY IF EXISTS "Modifications réservées aux admins connectés" ON public.sport_agents;
+DROP POLICY IF EXISTS "sport_agents_public_read" ON public.sport_agents;
+DROP POLICY IF EXISTS "sport_agents_admin_write" ON public.sport_agents;
+
 CREATE POLICY "sport_agents_public_read" ON public.sport_agents
   FOR SELECT USING (true);
 
@@ -326,10 +298,14 @@ CREATE POLICY "sport_agents_admin_write" ON public.sport_agents
   USING (public.is_admin())
   WITH CHECK (public.is_admin());
 
--- =====================================================================
--- 3. PICKS : public si is_public=true (ou résolu), sinon VIP/Admin ; écriture Admin ou Tipster dédié
--- =====================================================================
+-- PICKS
+DROP POLICY IF EXISTS "Lecture publique pour tous" ON public.picks;
+DROP POLICY IF EXISTS "Modifications réservées aux admins connectés" ON public.picks;
 DROP POLICY IF EXISTS "picks_read_public_or_vip" ON public.picks;
+DROP POLICY IF EXISTS "picks_insert_admin_or_tipster" ON public.picks;
+DROP POLICY IF EXISTS "picks_update_admin_or_tipster" ON public.picks;
+DROP POLICY IF EXISTS "picks_delete_admin_or_tipster" ON public.picks;
+
 CREATE POLICY "picks_read_public_or_vip" ON public.picks
   FOR SELECT
   USING (
@@ -351,9 +327,12 @@ CREATE POLICY "picks_delete_admin_or_tipster" ON public.picks
   FOR DELETE TO authenticated
   USING (public.is_tipster_for_agent(agent_id));
 
--- =====================================================================
--- 4. BROADCASTS : lecture publique si is_public=true, sinon VIP/Admin ; écriture Admin/Tipster
--- =====================================================================
+-- BROADCASTS
+DROP POLICY IF EXISTS "Lecture publique pour tous" ON public.broadcasts;
+DROP POLICY IF EXISTS "Modifications réservées aux admins connectés" ON public.broadcasts;
+DROP POLICY IF EXISTS "broadcasts_read_public_or_vip" ON public.broadcasts;
+DROP POLICY IF EXISTS "broadcasts_write_admin_or_tipster" ON public.broadcasts;
+
 CREATE POLICY "broadcasts_read_public_or_vip" ON public.broadcasts
   FOR SELECT
   USING (is_public = TRUE OR public.is_active_vip());
@@ -369,9 +348,10 @@ CREATE POLICY "broadcasts_write_admin_or_tipster" ON public.broadcasts
     OR (agent_id IS NOT NULL AND public.is_tipster_for_agent(agent_id))
   );
 
--- =====================================================================
--- 5. SUPER_BANKERS : lecture VIP/Admin (ou tickets gagnés archivés), écriture Admin
--- =====================================================================
+-- SUPER_BANKERS
+DROP POLICY IF EXISTS "super_bankers_read_vip_or_won" ON public.super_bankers;
+DROP POLICY IF EXISTS "super_bankers_admin_write" ON public.super_bankers;
+
 CREATE POLICY "super_bankers_read_vip_or_won" ON public.super_bankers
   FOR SELECT
   USING (result_status = 'win' OR public.is_active_vip());
@@ -381,9 +361,14 @@ CREATE POLICY "super_bankers_admin_write" ON public.super_bankers
   USING (public.is_admin())
   WITH CHECK (public.is_admin());
 
--- =====================================================================
--- 6. CHAT_MESSAGES : lecture/écriture VIP ou Admin uniquement
--- =====================================================================
+-- CHAT_MESSAGES
+DROP POLICY IF EXISTS "Lecture publique pour tous" ON public.chat_messages;
+DROP POLICY IF EXISTS "Modifications réservées aux admins connectés" ON public.chat_messages;
+DROP POLICY IF EXISTS "chat_messages_vip_read" ON public.chat_messages;
+DROP POLICY IF EXISTS "chat_messages_vip_insert" ON public.chat_messages;
+DROP POLICY IF EXISTS "chat_messages_admin_manage" ON public.chat_messages;
+DROP POLICY IF EXISTS "chat_messages_admin_delete" ON public.chat_messages;
+
 CREATE POLICY "chat_messages_vip_read" ON public.chat_messages
   FOR SELECT TO authenticated
   USING (public.is_active_vip());
@@ -401,11 +386,14 @@ CREATE POLICY "chat_messages_admin_delete" ON public.chat_messages
   FOR DELETE TO authenticated
   USING (public.is_admin());
 
--- =====================================================================
--- 7. APP_CONFIGURATIONS & LOGO_CATALOG
--- =====================================================================
--- Seules les clés publiques non sensibles sont lisibles publiquement (jamais de clés secrètes Stripe/PayPal/REST API)
+-- APP_CONFIGURATIONS & LOGO_CATALOG
+DROP POLICY IF EXISTS "Lecture publique pour tous" ON public.app_configurations;
+DROP POLICY IF EXISTS "Modifications réservées aux admins connectés" ON public.app_configurations;
 DROP POLICY IF EXISTS "app_configurations_public_safe_read" ON public.app_configurations;
+DROP POLICY IF EXISTS "app_configurations_admin_write" ON public.app_configurations;
+DROP POLICY IF EXISTS "logo_catalog_public_read" ON public.logo_catalog;
+DROP POLICY IF EXISTS "logo_catalog_admin_write" ON public.logo_catalog;
+
 CREATE POLICY "app_configurations_public_safe_read" ON public.app_configurations
   FOR SELECT
   USING (
@@ -422,7 +410,6 @@ CREATE POLICY "app_configurations_public_safe_read" ON public.app_configurations
     OR public.is_admin()
   );
 
-DROP POLICY IF EXISTS "app_configurations_admin_write" ON public.app_configurations;
 CREATE POLICY "app_configurations_admin_write" ON public.app_configurations
   FOR ALL TO authenticated
   USING (public.is_admin())
@@ -437,7 +424,7 @@ CREATE POLICY "logo_catalog_admin_write" ON public.logo_catalog
   WITH CHECK (public.is_admin());
 
 -- =====================================================================
--- 8. STORAGE BUCKETS ('logos' & 'super-banker')
+-- 10. STORAGE BUCKETS ('logos' & 'super-banker')
 -- =====================================================================
 INSERT INTO storage.buckets (id, name, public)
 VALUES ('logos', 'logos', true), ('super-banker', 'super-banker', true)
@@ -447,6 +434,10 @@ DROP POLICY IF EXISTS "Public read logos" ON storage.objects;
 DROP POLICY IF EXISTS "Admin upload logos" ON storage.objects;
 DROP POLICY IF EXISTS "Admin update logos" ON storage.objects;
 DROP POLICY IF EXISTS "Admin delete logos" ON storage.objects;
+DROP POLICY IF EXISTS "storage_public_read_assets" ON storage.objects;
+DROP POLICY IF EXISTS "storage_admin_insert_assets" ON storage.objects;
+DROP POLICY IF EXISTS "storage_admin_update_assets" ON storage.objects;
+DROP POLICY IF EXISTS "storage_admin_delete_assets" ON storage.objects;
 
 CREATE POLICY "storage_public_read_assets" ON storage.objects
   FOR SELECT USING (bucket_id IN ('logos', 'super-banker'));
@@ -465,7 +456,7 @@ CREATE POLICY "storage_admin_delete_assets" ON storage.objects
   USING (bucket_id IN ('logos', 'super-banker') AND public.is_admin());
 
 -- =====================================================================
--- 9. SYNCHRONISATION TEMPS RÉEL (SUPABASE REALTIME)
+-- 11. SYNCHRONISATION TEMPS RÉEL + RECHARGEMENT DU SCHEMA CACHE
 -- =====================================================================
 DO $$
 DECLARE
@@ -481,6 +472,8 @@ BEGIN
     END IF;
   END LOOP;
 END $$;
+
+NOTIFY pgrst, 'reload schema';
 ```
 
 ---
