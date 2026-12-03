@@ -23,6 +23,7 @@ import {
   syncSiteConfigFromSupabase,
   useSiteConfig,
 } from './utils/siteBranding';
+import { cleanBareUrlHash, updateRouteSeoMeta } from './utils/seo';
 
 type AppView = 'visitor' | 'vip' | 'admin' | FooterPageKey;
 
@@ -38,6 +39,10 @@ export default function App() {
     return 'visitor';
   });
   const [returnView, setReturnView] = useState<'visitor' | 'vip' | 'admin'>('visitor');
+  const returnViewRef = React.useRef<'visitor' | 'vip' | 'admin'>('visitor');
+  useEffect(() => {
+    returnViewRef.current = returnView;
+  }, [returnView]);
   const [sessionUser, setSessionUser] = useState<Member | null>(null);
   
   // Modals for Visiteurs
@@ -252,6 +257,8 @@ export default function App() {
         setLoginError(`Erreur connexion Google : ${oauthErrDesc || oauthErr}`);
         setShowLoginModal(true);
         window.history.replaceState({}, '', window.location.pathname || '/');
+      } else {
+        cleanBareUrlHash();
       }
     }
 
@@ -317,14 +324,19 @@ export default function App() {
     }
 
     const handlePopState = () => {
+      cleanBareUrlHash();
       const matched = resolveFooterPageFromPath(window.location.pathname);
       if (matched) {
         setCurrentView(matched);
         return;
       }
-      setCurrentView((prev) => (prev === 'admin' || prev === 'vip' ? prev : 'visitor'));
+      setCurrentView(returnViewRef.current);
+    };
+    const handleHashChange = () => {
+      cleanBareUrlHash();
     };
     window.addEventListener('popstate', handlePopState);
+    window.addEventListener('hashchange', handleHashChange);
 
     // Verify real Supabase session (Google OAuth callback or Email/Password)
     if (isSupabaseConfigured()) {
@@ -334,8 +346,11 @@ export default function App() {
           if (session?.user) {
             void handleSupabaseUser(session.user);
           }
+          window.setTimeout(cleanBareUrlHash, 80);
         })
-        .catch(() => undefined);
+        .catch(() => {
+          cleanBareUrlHash();
+        });
 
       const {
         data: { subscription },
@@ -350,10 +365,14 @@ export default function App() {
         if (session?.user) {
           void handleSupabaseUser(session.user);
         }
+        if (event === 'SIGNED_IN' || event === 'INITIAL_SESSION' || event === 'SIGNED_OUT') {
+          window.setTimeout(cleanBareUrlHash, 80);
+        }
       });
 
       return () => {
         window.removeEventListener('popstate', handlePopState);
+        window.removeEventListener('hashchange', handleHashChange);
         window.removeEventListener(DB_UPDATED_EVENT, handleDbUpdated);
         unsubscribeRealtime();
         subscription.unsubscribe();
@@ -362,10 +381,24 @@ export default function App() {
 
     return () => {
       window.removeEventListener('popstate', handlePopState);
+      window.removeEventListener('hashchange', handleHashChange);
       window.removeEventListener(DB_UPDATED_EVENT, handleDbUpdated);
       unsubscribeRealtime();
     };
   }, []);
+
+  useEffect(() => {
+    if (
+      currentView === 'faqs' ||
+      currentView === 'conf' ||
+      currentView === 'cgu' ||
+      currentView === 'mentions' ||
+      currentView === 'about' ||
+      currentView === 'contact'
+    ) {
+      updateRouteSeoMeta(currentView, siteConfig.siteName);
+    }
+  }, [currentView, siteConfig.siteName]);
 
   // Handler: Complete Supabase Password Recovery
   const handleRecoverySubmit = async (e: React.FormEvent) => {

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { resolveSeoRouteFromPath, updateRouteSeoMeta } from './seo';
 import { isSupabaseConfigured, supabase } from './supabaseClient';
 import { LOGO_CATALOG_TABLE, LOGOS_BUCKET } from './logoUtils';
 
@@ -300,7 +301,9 @@ export function getSiteConfig(): SiteBrandingConfig {
 export function applyDocumentBranding(config: SiteBrandingConfig) {
   if (typeof document === 'undefined') return;
   const cleanTitle = config.siteName.trim() || 'Bet of the day';
-  document.title = `${cleanTitle} - Pronostics Sportifs & Analyses VIP`;
+  const activeRoute =
+    typeof window !== 'undefined' ? resolveSeoRouteFromPath(window.location.pathname) : 'home';
+  updateRouteSeoMeta(activeRoute, cleanTitle);
 
   if (config.faviconUrl) {
     let iconLink = document.querySelector("link[rel='icon']") as HTMLLinkElement | null;

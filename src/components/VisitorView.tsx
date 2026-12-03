@@ -32,7 +32,8 @@ import { loadSeasonArchives, summarizeArchivedMonths } from '../utils/seasonArch
 import { LOGOS_UPDATED_EVENT } from '../utils/logoUtils';
 import { DB_UPDATED_EVENT } from '../utils/supabaseSync';
 import { initOneSignalIfConfigured } from '../utils/pushNotifications';
-import { FooterPageKey, SOCIAL_ICON_PATHS, SocialKey, useSiteConfig } from '../utils/siteBranding';
+import { FooterPageKey, SOCIAL_ICON_PATHS, SocialKey, resolveFooterPageFromPath, useSiteConfig } from '../utils/siteBranding';
+import { MAIN_TAB_PATHS, MainTabKey, resolveMainTabFromPath, updateRouteSeoMeta } from '../utils/seo';
 import { sanitizeHttpUrl } from '../utils/urlUtils';
 import { BarChart3, LayoutDashboard, TrendingUp, ArrowLeft, Newspaper, AlertTriangle } from 'lucide-react';
 
@@ -215,7 +216,12 @@ export default function VisitorView({
     const todayIndex = initialDays.findIndex((d) => d.isToday);
     return todayIndex >= 0 ? todayIndex : 15;
   });
-  const [activePage, setActivePage] = useState<'home' | 'news' | 'tipsters' | 'history' | 'banker'>('home');
+  const [activePage, setActivePage] = useState<MainTabKey>(() => {
+    if (typeof window !== 'undefined') {
+      return resolveMainTabFromPath(window.location.pathname) || 'home';
+    }
+    return 'home';
+  });
   const [historyDayFilter, setHistoryDayFilter] = useState<string | null>(null);
   const [bankrollPeriod, setBankrollPeriod] = useState<'month' | 'global'>('month');
   const [statsResetKey, setStatsResetKey] = useState(0);
@@ -276,10 +282,20 @@ export default function VisitorView({
     setHistoryDayFilter(null);
   };
 
-  const navigateToPage = (page: 'home' | 'news' | 'tipsters' | 'history' | 'banker') => {
+  const switchActiveTab = (page: MainTabKey) => {
+    setActivePage(page);
+    if (typeof window !== 'undefined') {
+      const targetPath = MAIN_TAB_PATHS[page];
+      if (window.location.pathname !== targetPath || window.location.href.includes('#')) {
+        window.history.pushState({ tab: page }, '', targetPath);
+      }
+    }
+  };
+
+  const navigateToPage = (page: MainTabKey) => {
     resetToToday();
     setBankrollPeriod('month');
-    setActivePage(page);
+    switchActiveTab(page);
     scrollToTop();
   };
 
@@ -354,6 +370,24 @@ export default function VisitorView({
       window.removeEventListener(LOGOS_UPDATED_EVENT, handleLogosUpdated);
     };
   }, []);
+
+  // Sync main tab with browser back/forward navigation & per-tab SEO metadata
+  useEffect(() => {
+    const handleTabPopState = () => {
+      if (resolveFooterPageFromPath(window.location.pathname)) return;
+      const matchedTab = resolveMainTabFromPath(window.location.pathname);
+      if (matchedTab) {
+        setActivePage(matchedTab);
+      }
+    };
+    window.addEventListener('popstate', handleTabPopState);
+    return () => window.removeEventListener('popstate', handleTabPopState);
+  }, []);
+
+  useEffect(() => {
+    if (resolveFooterPageFromPath(window.location.pathname)) return;
+    updateRouteSeoMeta(activePage, siteConfig.siteName);
+  }, [activePage, siteConfig.siteName]);
 
   // Auto-expire temporary open VIP countdown in real time
   useEffect(() => {
@@ -1485,7 +1519,7 @@ export default function VisitorView({
                           setRubrique(spaceId);
                           setSport('All');
                           if (activePage === 'banker') {
-                            setActivePage('home');
+                            switchActiveTab('home');
                             scrollToTop();
                           }
                         }}
@@ -1545,7 +1579,7 @@ export default function VisitorView({
                                 if (activePage === 'banker') {
                                   setRubrique(spaceId);
                                   setSport(sId);
-                                  setActivePage('home');
+                                  switchActiveTab('home');
                                   scrollToTop();
                                 } else if (rubrique === spaceId && sport === sId) {
                                   setSport('All');
@@ -1625,7 +1659,7 @@ export default function VisitorView({
                           setRubrique(spaceId);
                           setSport('All');
                           if (activePage === 'banker') {
-                            setActivePage('home');
+                            switchActiveTab('home');
                             scrollToTop();
                           }
                         }}
@@ -1681,7 +1715,7 @@ export default function VisitorView({
                                 if (activePage === 'banker') {
                                   setRubrique(spaceId);
                                   setSport(sId);
-                                  setActivePage('home');
+                                  switchActiveTab('home');
                                   scrollToTop();
                                 } else if (rubrique === spaceId && sport === sId) {
                                   setSport('All');
@@ -1770,7 +1804,7 @@ export default function VisitorView({
                           setRubrique(spaceId);
                           setSport('All');
                           if (activePage === 'banker') {
-                            setActivePage('home');
+                            switchActiveTab('home');
                             scrollToTop();
                           }
                         }}
@@ -1826,7 +1860,7 @@ export default function VisitorView({
                                 if (activePage === 'banker') {
                                   setRubrique(spaceId);
                                   setSport(sId);
-                                  setActivePage('home');
+                                  switchActiveTab('home');
                                   scrollToTop();
                                 } else if (rubrique === spaceId && sport === sId) {
                                   setSport('All');
@@ -1904,7 +1938,7 @@ export default function VisitorView({
                 resetToToday();
                 setRubrique(rId);
                 setSport('All');
-                setActivePage('tipsters');
+                switchActiveTab('tipsters');
                 scrollToTop();
               }}
               onBackHome={() => navigateToPage('home')}
@@ -1938,7 +1972,7 @@ export default function VisitorView({
                 resetToToday();
                 setRubrique(rId);
                 setSport('All');
-                setActivePage('tipsters');
+                switchActiveTab('tipsters');
                 scrollToTop();
               }}
               onNavigateToPick={(linkedPick) => {
@@ -1949,7 +1983,7 @@ export default function VisitorView({
                   setDayIdx(matchedDay.idx);
                   setSport('All');
                   setExpandedAnalysis((prev) => ({ ...prev, [linkedPick.id]: true }));
-                  setActivePage('home');
+                  switchActiveTab('home');
                   scrollToTop();
                 } else {
                   setExpandedAnalysis((prev) => ({ ...prev, [linkedPick.id]: true }));
@@ -2167,7 +2201,7 @@ export default function VisitorView({
                   resetToToday();
                   setRubrique(rId);
                   setSport('All');
-                  setActivePage('tipsters');
+                  switchActiveTab('tipsters');
                   scrollToTop();
                 }}
                 onOpenLogin={onOpenLogin}

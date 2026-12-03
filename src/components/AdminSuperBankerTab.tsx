@@ -135,6 +135,7 @@ export const AdminSuperBankerTab: React.FC<{ onChangeCount?: (activeCount: numbe
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
     setFeedback(null);
     setUploading(true);
@@ -151,6 +152,7 @@ export const AdminSuperBankerTab: React.FC<{ onChangeCount?: (activeCount: numbe
 
   const handleEditFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
     setFeedback(null);
     setEditUploading(true);
@@ -314,7 +316,13 @@ export const AdminSuperBankerTab: React.FC<{ onChangeCount?: (activeCount: numbe
     const d = editDateLocal ? new Date(editDateLocal) : new Date(item.dateTime);
     const isoDate = isNaN(d.getTime()) ? item.dateTime : d.toISOString();
 
-    const nextStatus = forcedResult ?? item.resultStatus ?? 'archived';
+    const nextStatus = forcedResult
+      ? forcedResult
+      : item.isActive
+      ? 'live'
+      : item.resultStatus === 'archived'
+      ? 'pending'
+      : item.resultStatus || 'pending';
     const nextIsActive = forcedResult ? false : item.isActive;
 
     dbStore.saveSuperBankerItem(
@@ -328,6 +336,7 @@ export const AdminSuperBankerTab: React.FC<{ onChangeCount?: (activeCount: numbe
         isVip: editIsVip,
         imageUrl: editImageUrl.trim(),
         isActive: nextIsActive,
+        expiresAt: null,
         resultStatus: nextStatus,
       },
       { deactivateOthers: false }
@@ -345,7 +354,7 @@ export const AdminSuperBankerTab: React.FC<{ onChangeCount?: (activeCount: numbe
         : '';
     setFeedback({
       type: 'ok',
-      text: `Ticket mis à jour${statusText}. La capture pending précédente a été remplacée.`,
+      text: `Ticket mis à jour${statusText}. La capture précédente a été remplacée.`,
     });
   };
 
@@ -353,6 +362,10 @@ export const AdminSuperBankerTab: React.FC<{ onChangeCount?: (activeCount: numbe
     dbStore.deleteSuperBankerItem(id);
     if (editingId === id) setEditingId(null);
     refreshItems();
+    setFeedback({
+      type: 'ok',
+      text: 'Ticket Super Banker supprimé.',
+    });
   };
 
   const handlePurgeArchived = () => {
@@ -698,18 +711,18 @@ export const AdminSuperBankerTab: React.FC<{ onChangeCount?: (activeCount: numbe
         </div>
       </form>
 
-      {/* Historique & Correction des tickets Super Banker */}
+      {/* Liste Live & Historique des tickets Super Banker */}
       <div className="bg-[#151518] border border-[#27272c] rounded-xl p-5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#27272c] pb-2.5">
           <div>
             <h3 className="text-sm font-black uppercase tracking-wider text-white font-mono">
-              Tickets Super Banker &amp; Correction ({items.length})
+              Tickets Super Banker · Live &amp; Historique ({items.length})
             </h3>
             <p className="text-[11px] text-[#9aa7bd] mt-0.5">
-              Après match : clique « Remplacer / Corriger » pour remplacer le ticket en attente par la capture du ticket réglé, puis clique Gagné, Perdu ou Remboursé. Purge auto des captures tous les 5 du mois (chiffres et 2 cartes conservés).
+              Ton ticket publié reste EN DIRECT ici. Le soir après le match : clique « Remplacer / Corriger » pour remplacer par la capture du ticket réglé, puis valide Gagné, Perdu ou Remboursé.
             </p>
           </div>
-          {items.some((it) => !it.isActive) && (
+          {items.some((it) => isSuperBankerSettled(it)) && (
             <button
               type="button"
               onClick={handlePurgeArchived}

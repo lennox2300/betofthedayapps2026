@@ -62,6 +62,22 @@ let recomputeStatsCallback: (() => void) | null = null;
 let realtimeChannel: any = null;
 let syncInFlight: Promise<boolean> | null = null;
 let realtimeDebounceTimer: number | null = null;
+let activeLocalWrites = 0;
+let suppressRealtimeUntil = 0;
+
+function beginLocalWrite() {
+  activeLocalWrites += 1;
+  suppressRealtimeUntil = Date.now() + 2500;
+  if (realtimeDebounceTimer) {
+    window.clearTimeout(realtimeDebounceTimer);
+    realtimeDebounceTimer = null;
+  }
+}
+
+function endLocalWrite() {
+  activeLocalWrites = Math.max(0, activeLocalWrites - 1);
+  suppressRealtimeUntil = Date.now() + 1800;
+}
 
 export function registerRecomputeStatsCallback(cb: () => void) {
   recomputeStatsCallback = cb;
@@ -568,9 +584,10 @@ export async function syncAllFromSupabase(): Promise<boolean> {
           await pushAppConfigToSupabase('superbanker_public_teaser', combinedTeasers);
         }
 
-        // Merge locked VIP Super Banker & pending VIP Pick teaser items when RLS hides private data from visitors/non-VIPs
+        // Merge locked VIP Super Banker & pending VIP Pick teaser items ONLY for visitors / non-Admin
+        // (Admin already receives all real rows directly via RLS; merging teasers for Admin can resurrect deleted rows)
         const teasers = existingTeaserRaw;
-        if (Array.isArray(teasers)) {
+        if (!isAdmin && Array.isArray(teasers)) {
           const existingBankerIds = new Set(syncedBankers.map((b) => b.id));
           const existingPickIds = new Set(syncedPicks.map((p) => p.id));
           teasers.forEach((t: any) => {
@@ -697,12 +714,16 @@ export function subscribeToRealtimeUpdates(): () => void {
   }
 
   const scheduleResync = () => {
+    if (activeLocalWrites > 0 || Date.now() < suppressRealtimeUntil) {
+      return;
+    }
     if (realtimeDebounceTimer) {
       window.clearTimeout(realtimeDebounceTimer);
     }
     realtimeDebounceTimer = window.setTimeout(() => {
+      if (activeLocalWrites > 0 || Date.now() < suppressRealtimeUntil) return;
       void syncAllFromSupabase();
-    }, 250);
+    }, 350);
   };
 
   realtimeChannel = supabase
@@ -771,6 +792,7 @@ export async function pushAgentToSupabase(agent: SportAgent): Promise<void> {
 
 export async function pushPickToSupabase(pick: Pick): Promise<void> {
   if (!isSupabaseConfigured()) return;
+  beginLocalWrite();
   try {
     const { error } = await supabase.from('picks').upsert(mapPickToRow(pick), { onConflict: 'id' });
     if (error) {
@@ -786,11 +808,14 @@ export async function pushPickToSupabase(pick: Pick): Promise<void> {
     }
   } catch (e: any) {
     recordWriteResult('picks', { message: e?.message });
+  } finally {
+    endLocalWrite();
   }
 }
 
 export async function deletePickFromSupabase(id: string): Promise<void> {
   if (!isSupabaseConfigured()) return;
+  beginLocalWrite();
   try {
     const { error } = await supabase.from('picks').delete().eq('id', id);
     if (!error) {
@@ -799,11 +824,14 @@ export async function deletePickFromSupabase(id: string): Promise<void> {
     recordWriteResult('picks delete', error);
   } catch (e: any) {
     recordWriteResult('picks delete', { message: e?.message });
+  } finally {
+    endLocalWrite();
   }
 }
 
 export async function clearAllPicksInSupabase(): Promise<void> {
   if (!isSupabaseConfigured()) return;
+  beginLocalWrite();
   try {
     const { error } = await supabase.from('picks').delete().neq('id', '');
     if (!error) {
@@ -812,6 +840,8 @@ export async function clearAllPicksInSupabase(): Promise<void> {
     recordWriteResult('picks clear', error);
   } catch (e: any) {
     recordWriteResult('picks clear', { message: e?.message });
+  } finally {
+    endLocalWrite();
   }
 }
 
@@ -860,6 +890,7 @@ export async function syncSuperBankersListToSupabase(
   allPicks?: Pick[]
 ): Promise<void> {
   if (!isSupabaseConfigured()) return;
+  beginLocalWrite();
   try {
     const validItems = allItems.filter((i) => i.imageUrl && i.imageUrl !== '__LOCKED_VIP__');
     if (validItems.length > 0) {
@@ -875,9 +906,16 @@ export async function syncSuperBankersListToSupabase(
     // Update safe public teasers (active Super Bankers + pending VIP picks, never exposes secrets)
     const activeTeasers = buildPublicTeasersPayload(validItems, allPicks);
     await pushAppConfigToSupabase('superbanker_public_teaser', activeTeasers);
+    syncDiagnostics = {
+      ...syncDiagnostics,
+      lastWriteError: null,
+      cloudCounts: { ...syncDiagnostics.cloudCounts, superBankers: validItems.length },
+    };
     recordWriteResult('super_bankers', null);
   } catch (e: any) {
     recordWriteResult('super_bankers', { message: e?.message });
+  } finally {
+    endLocalWrite();
   }
 }
 
@@ -886,15 +924,37 @@ export async function deleteSuperBankerFromSupabase(
   remainingItems: SuperBankerItem[]
 ): Promise<void> {
   if (!isSupabaseConfigured()) return;
+  beginLocalWrite();
   try {
+    const validRemaining = remainingItems.filter((i) => i.imageUrl && i.imageUrl !== '__LOCKED_VIP__');
+    // Update public teaser FIRST so visitors & Realtime never read a stale teaser for a deleted row
+    await pushAppConfigToSupabase('superbanker_public_teaser', buildPublicTeasersPayload(validRemaining));
+
     const { error } = await supabase.from('super_bankers').delete().eq('id', id);
     if (error) {
       recordWriteResult('super_bankers delete', error);
       return;
     }
-    await syncSuperBankersListToSupabase(remainingItems);
+
+    if (validRemaining.length > 0) {
+      const { error: upsertErr } = await supabase
+        .from('super_bankers')
+        .upsert(validRemaining.map(mapSuperBankerToRow), { onConflict: 'id' });
+      if (upsertErr) {
+        recordWriteResult('super_bankers', upsertErr);
+        return;
+      }
+    }
+    syncDiagnostics = {
+      ...syncDiagnostics,
+      lastWriteError: null,
+      cloudCounts: { ...syncDiagnostics.cloudCounts, superBankers: validRemaining.length },
+    };
+    recordWriteResult('super_bankers', null);
   } catch (e: any) {
     recordWriteResult('super_bankers delete', { message: e?.message });
+  } finally {
+    endLocalWrite();
   }
 }
 
