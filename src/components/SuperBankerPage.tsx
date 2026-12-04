@@ -3,6 +3,7 @@ import { Pick, SuperBankerItem, SuperBankerSport } from '../types';
 import {
   formatParisDateTimeFull,
   getSuperBankerSportMeta,
+  isSuperBankerAlertActive,
 } from '../utils/superBankerUtils';
 import {
   ArchivedSuperBankerMonth,
@@ -45,6 +46,7 @@ interface SuperBankerPageProps {
   allBankers: SuperBankerItem[];
   picks?: Pick[];
   isVipUser: boolean;
+  isAuthenticated?: boolean;
   onOpenLogin: () => void;
   onOpenRegister: () => void;
 }
@@ -53,6 +55,7 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
   activeBanker,
   allBankers,
   isVipUser,
+  isAuthenticated = false,
   onOpenLogin,
   onOpenRegister,
 }) => {
@@ -355,18 +358,18 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
       >
         <div className="flex flex-col sm:flex-row sm:items-center gap-3">
           {/* Vignette capture (cliquable ou floutée VIP) */}
-          <div className="relative w-full sm:w-[132px] h-[94px] rounded-lg bg-[#09090b] border border-[#27272c] overflow-hidden shrink-0 flex items-center justify-center">
+          <div className="relative w-full sm:w-[132px] min-h-[110px] sm:min-h-0 sm:h-[94px] rounded-lg bg-[#09090b] border border-[#27272c] overflow-hidden shrink-0 flex items-center justify-center">
             {ticket.imageUrl ? (
               <>
                 {ticket.imageUrl === '__LOCKED_VIP__' ? (
-                  <div className="w-full h-full bg-gradient-to-br from-[#1d1d24] via-[#121216] to-[#29200b] opacity-85" />
+                  <div className="w-full h-[140px] sm:h-full bg-gradient-to-br from-[#1d1d24] via-[#121216] to-[#29200b] opacity-85" />
                 ) : (
                   <img
                     src={ticket.imageUrl}
                     alt={ticket.title || 'Ticket Super Banker'}
                     referrerPolicy="no-referrer"
                     draggable={false}
-                    className={`w-full h-full object-contain transition ${
+                    className={`w-full h-auto max-h-[520px] sm:h-full object-contain transition ${
                       isLockedTicket ? 'blur-[8px] scale-105 opacity-60 pointer-events-none' : ''
                     }`}
                   />
@@ -912,7 +915,7 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
               {activeSportTag} ✕
             </button>
           )}
-          {activeBanker && (
+          {isSuperBankerAlertActive(activeBanker, nowMs) && (
             <span className="hidden sm:inline text-[11px] text-[#fbbf24] font-black uppercase tracking-wide whitespace-nowrap">
               Alerte live active
             </span>
@@ -952,7 +955,9 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#27272c] pb-2.5">
                       <div className="flex flex-wrap items-center gap-2 text-[12px] sm:text-[13px] text-[#e2e8f0] tabular-nums">
                         <span className="font-black text-[#fbbf24] uppercase tracking-wider">
-                          Ticket Live · En attente
+                          {isSuperBankerAlertActive(ticket, nowMs)
+                            ? 'Ticket Live · En attente'
+                            : 'Match commencé · En attente'}
                         </span>
                         <span aria-hidden="true" className="text-[#52525b]">·</span>
                         <span className="font-bold text-white inline-flex items-center gap-1">
@@ -979,7 +984,7 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
                     <div className="w-full md:max-w-[540px] lg:max-w-[520px] mx-auto space-y-3 lg:space-y-2.5">
                       <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between lg:flex-col lg:items-center lg:text-center gap-2.5 lg:gap-2">
                         <h2 className="text-[20px] sm:text-[23px] lg:text-[20px] font-black text-white leading-snug">
-                          {ticket.title || 'Opportunité dernière minute'}
+                          {ticket.title || 'Super Banker'}
                         </h2>
 
                         {(ticketOdds > 0 || ticketStake > 0) && (
@@ -1052,15 +1057,17 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
                                 onClick={onOpenRegister}
                                 className="min-h-[40px] px-4 py-2 rounded-lg bg-[#fbbf24] hover:bg-[#fcd34d] text-[#111827] text-[12.5px] font-black transition cursor-pointer whitespace-nowrap"
                               >
-                                Débloquer le VIP
+                                {isAuthenticated ? 'Demander l’accès VIP' : 'Débloquer le VIP'}
                               </button>
-                              <button
-                                type="button"
-                                onClick={onOpenLogin}
-                                className="min-h-[40px] px-4 py-2 rounded-lg bg-[#151518] hover:bg-[#1d1d21] border border-[#313137] text-white text-[12.5px] font-bold transition cursor-pointer whitespace-nowrap"
-                              >
-                                Connexion
-                              </button>
+                              {!isAuthenticated && (
+                                <button
+                                  type="button"
+                                  onClick={onOpenLogin}
+                                  className="min-h-[40px] px-4 py-2 rounded-lg bg-[#151518] hover:bg-[#1d1d21] border border-[#313137] text-white text-[12.5px] font-bold transition cursor-pointer whitespace-nowrap"
+                                >
+                                  Connexion
+                                </button>
+                              )}
                             </div>
                           </div>
                         )}

@@ -45,7 +45,7 @@ function getLocalDateTimeValue(d: Date = new Date()): string {
 }
 
 const TITLE_PRESETS = [
-  'Alerte dernière minute',
+  'Ticket Confiance',
   'Compo officielle validée',
   'Chute anormale de cote',
   'Info terrain confirmée',
@@ -60,6 +60,9 @@ export const AdminSuperBankerTab: React.FC<{ onChangeCount?: (activeCount: numbe
 
   // Form fields (nouveau ticket)
   const [dateTimeLocal, setDateTimeLocal] = useState<string>(() => getLocalDateTimeValue());
+  const [autoStopBlink, setAutoStopBlink] = useState<boolean>(true);
+  const [blinkStopLocal, setBlinkStopLocal] = useState<string>(() => getLocalDateTimeValue());
+  const [blinkStopManuallyEdited, setBlinkStopManuallyEdited] = useState<boolean>(false);
   const [sport, setSport] = useState<SuperBankerSport>('foot');
   const [oddsInput, setOddsInput] = useState<string>('1.85');
   const [stakeInput, setStakeInput] = useState<string>('100');
@@ -74,6 +77,8 @@ export const AdminSuperBankerTab: React.FC<{ onChangeCount?: (activeCount: numbe
   const [editTitle, setEditTitle] = useState<string>('');
   const [editSport, setEditSport] = useState<SuperBankerSport>('foot');
   const [editDateLocal, setEditDateLocal] = useState<string>('');
+  const [editAutoStopBlink, setEditAutoStopBlink] = useState<boolean>(true);
+  const [editBlinkStopLocal, setEditBlinkStopLocal] = useState<string>('');
   const [editOdds, setEditOdds] = useState<string>('');
   const [editStake, setEditStake] = useState<string>('');
   const [editIsVip, setEditIsVip] = useState<boolean>(true);
@@ -198,9 +203,17 @@ export const AdminSuperBankerTab: React.FC<{ onChangeCount?: (activeCount: numbe
     const parsedDate = dateTimeLocal ? new Date(dateTimeLocal) : new Date();
     const isoDate = isNaN(parsedDate.getTime()) ? new Date().toISOString() : parsedDate.toISOString();
 
+    let resolvedExpiresAt: string | null = null;
+    if (autoStopBlink && blinkStopLocal) {
+      const parsedStop = new Date(blinkStopLocal);
+      if (!isNaN(parsedStop.getTime()) && parsedStop.getTime() > Date.now() + 60_000) {
+        resolvedExpiresAt = parsedStop.toISOString();
+      }
+    }
+
     const newItem: SuperBankerItem = {
       id: `sb-${Date.now()}`,
-      title: title.trim() || 'Super Banker — Dernière minute',
+      title: title.trim() || 'Super Banker',
       sport,
       dateTime: isoDate,
       imageUrl: imageUrl.trim(),
@@ -208,7 +221,7 @@ export const AdminSuperBankerTab: React.FC<{ onChangeCount?: (activeCount: numbe
       stakeUnits: parseFloat(parsedStake.toFixed(2)),
       isVip,
       isActive: true,
-      expiresAt: null,
+      expiresAt: resolvedExpiresAt,
       resultStatus: 'live',
       createdAt: new Date().toISOString(),
     };
@@ -217,12 +230,17 @@ export const AdminSuperBankerTab: React.FC<{ onChangeCount?: (activeCount: numbe
     triggerAutoPushForSuperBanker(newItem);
     refreshItems();
 
+    const resetNow = getLocalDateTimeValue();
     setTitle('');
     setImageUrl('');
-    setDateTimeLocal(getLocalDateTimeValue());
+    setDateTimeLocal(resetNow);
+    setBlinkStopLocal(resetNow);
+    setBlinkStopManuallyEdited(false);
     setFeedback({
       type: 'ok',
-      text: 'Super Banker publié ! Le bouton Ticket VIP clignote et la mise/cote est enregistrée dans la bankroll Super Banker.',
+      text: resolvedExpiresAt
+        ? `Super Banker publié ! Le bouton Ticket VIP clignote et s’arrêtera automatiquement à ${formatParisDateTimeFull(resolvedExpiresAt)}.`
+        : 'Super Banker publié ! Le bouton Ticket VIP clignote et la mise/cote est enregistrée dans la bankroll Super Banker.',
     });
   };
 
@@ -282,7 +300,16 @@ export const AdminSuperBankerTab: React.FC<{ onChangeCount?: (activeCount: numbe
     setEditTitle(item.title || '');
     setEditSport(item.sport === 'autre' ? 'sport_us' : item.sport || 'foot');
     const d = new Date(item.dateTime || item.createdAt);
-    setEditDateLocal(isNaN(d.getTime()) ? getLocalDateTimeValue() : getLocalDateTimeValue(d));
+    const baseLocal = isNaN(d.getTime()) ? getLocalDateTimeValue() : getLocalDateTimeValue(d);
+    setEditDateLocal(baseLocal);
+    if (item.expiresAt) {
+      const stopDate = new Date(item.expiresAt);
+      setEditAutoStopBlink(true);
+      setEditBlinkStopLocal(isNaN(stopDate.getTime()) ? baseLocal : getLocalDateTimeValue(stopDate));
+    } else {
+      setEditAutoStopBlink(false);
+      setEditBlinkStopLocal(baseLocal);
+    }
     setEditOdds(item.odds ? String(item.odds) : '1.85');
     setEditStake(item.stakeUnits ? String(item.stakeUnits) : '100');
     setEditIsVip(Boolean(item.isVip));
@@ -325,10 +352,18 @@ export const AdminSuperBankerTab: React.FC<{ onChangeCount?: (activeCount: numbe
       : item.resultStatus || 'pending';
     const nextIsActive = forcedResult ? false : item.isActive;
 
+    let nextExpiresAt: string | null = null;
+    if (!forcedResult && editAutoStopBlink && editBlinkStopLocal) {
+      const parsedStop = new Date(editBlinkStopLocal);
+      if (!isNaN(parsedStop.getTime())) {
+        nextExpiresAt = parsedStop.toISOString();
+      }
+    }
+
     dbStore.saveSuperBankerItem(
       {
         ...item,
-        title: editTitle.trim() || item.title,
+        title: editTitle.trim() || 'Super Banker',
         sport: editSport,
         dateTime: isoDate,
         odds: parseFloat(nextOdds.toFixed(2)),
@@ -336,7 +371,7 @@ export const AdminSuperBankerTab: React.FC<{ onChangeCount?: (activeCount: numbe
         isVip: editIsVip,
         imageUrl: editImageUrl.trim(),
         isActive: nextIsActive,
-        expiresAt: null,
+        expiresAt: nextExpiresAt,
         resultStatus: nextStatus,
       },
       { deactivateOthers: false }
@@ -511,12 +546,18 @@ export const AdminSuperBankerTab: React.FC<{ onChangeCount?: (activeCount: numbe
           {/* Date et Heure */}
           <div>
             <label className="block text-[11px] text-[#c3ccdb] uppercase tracking-wider font-bold mb-1.5">
-              Date et Heure *
+              Date et Heure du ticket / match *
             </label>
             <input
               type="datetime-local"
               value={dateTimeLocal}
-              onChange={(e) => setDateTimeLocal(e.target.value)}
+              onChange={(e) => {
+                const val = e.target.value;
+                setDateTimeLocal(val);
+                if (!blinkStopManuallyEdited) {
+                  setBlinkStopLocal(val);
+                }
+              }}
               className="w-full min-h-[42px] text-[13px] bg-[#0e0e11] border border-[#313137] rounded-lg px-3 py-2 text-white focus:outline-none focus:border-[#fbbf24] font-mono"
             />
           </div>
@@ -538,14 +579,41 @@ export const AdminSuperBankerTab: React.FC<{ onChangeCount?: (activeCount: numbe
             </select>
           </div>
 
-          {/* Mode d'affichage */}
-          <div className="rounded-lg bg-[#0e0e11] border border-[#313137] px-3 py-2 flex flex-col justify-center">
-            <span className="text-[10.5px] text-[#c3ccdb] uppercase tracking-wider font-bold">
-              Affichage Live
-            </span>
-            <span className="text-[12px] font-bold text-[#34d399] mt-0.5">
-              Permanent (jusqu'à résultat)
-            </span>
+          {/* Arrêt auto clignotement à l'heure du début */}
+          <div className="rounded-lg bg-[#0e0e11] border border-[#313137] px-3 py-2 space-y-1.5">
+            <label className="flex items-center gap-2 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={autoStopBlink}
+                onChange={(e) => setAutoStopBlink(e.target.checked)}
+                className="accent-[#fbbf24] w-3.5 h-3.5 cursor-pointer"
+              />
+              <span className="text-[10.5px] text-[#fbbf24] uppercase tracking-wider font-black">
+                Arrêt clignotement (début match)
+              </span>
+            </label>
+            {autoStopBlink ? (
+              <>
+                <input
+                  type="datetime-local"
+                  value={blinkStopLocal}
+                  onChange={(e) => {
+                    setBlinkStopLocal(e.target.value);
+                    setBlinkStopManuallyEdited(true);
+                  }}
+                  className="w-full min-h-[34px] text-[12px] bg-[#151518] border border-[#313137] rounded-md px-2.5 py-1 text-white focus:outline-none focus:border-[#fbbf24] font-mono"
+                />
+                <p className="text-[10px] text-[#9aa7bd] leading-snug">
+                  {blinkStopLocal && !isNaN(new Date(blinkStopLocal).getTime()) && new Date(blinkStopLocal).getTime() > nowMs + 60_000
+                    ? `⏱️ Clignote jusqu’à ${formatParisDateTimeFull(blinkStopLocal)} (ticket reste visible ensuite)`
+                    : 'Heure actuelle/passée → clignotement continu jusqu’à résultat'}
+                </p>
+              </>
+            ) : (
+              <p className="text-[11px] font-bold text-[#34d399]">
+                Clignotement continu jusqu’au résultat
+              </p>
+            )}
           </div>
         </div>
 
@@ -594,13 +662,13 @@ export const AdminSuperBankerTab: React.FC<{ onChangeCount?: (activeCount: numbe
         {/* Titre + suggestions rapides */}
         <div className="space-y-2">
           <label className="block text-[11px] text-[#c3ccdb] uppercase tracking-wider font-bold">
-            Titre de l'alerte *
+            Titre du ticket (optionnel)
           </label>
           <input
             type="text"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            placeholder="Ex : Real Madrid vs Séville + Combiné Coupe (Cote 1.92)"
+            placeholder="Ex : Real Madrid vs Séville + Combiné Coupe (sinon : Super Banker)"
             className="w-full min-h-[42px] text-[13px] bg-[#0e0e11] border border-[#313137] rounded-lg px-3.5 py-2 text-white placeholder-[#7f8ca3] focus:outline-none focus:border-[#fbbf24]"
           />
           <div className="flex flex-wrap gap-1.5">
@@ -810,6 +878,22 @@ export const AdminSuperBankerTab: React.FC<{ onChangeCount?: (activeCount: numbe
                           <span className={item.isVip ? 'text-[#fbbf24] font-bold' : 'text-white font-bold'}>
                             {item.isVip ? 'VIP' : 'Public'}
                           </span>
+                          {isLiveNow && item.expiresAt && (
+                            <>
+                              <span>·</span>
+                              <span
+                                className={
+                                  nowMs >= new Date(item.expiresAt).getTime()
+                                    ? 'text-[#9aa7bd] font-bold'
+                                    : 'text-[#34d399] font-bold'
+                                }
+                              >
+                                {nowMs >= new Date(item.expiresAt).getTime()
+                                  ? '🔕 Clignotement coupé (match commencé)'
+                                  : `⏱️ Clignote jusqu’à ${formatParisDateTimeFull(item.expiresAt)}`}
+                              </span>
+                            </>
+                          )}
                         </div>
 
                         <p className="text-sm font-bold text-white truncate">{item.title}</p>
@@ -1016,6 +1100,28 @@ export const AdminSuperBankerTab: React.FC<{ onChangeCount?: (activeCount: numbe
                             className="w-full min-h-[38px] text-xs bg-[#0e0e11] border border-[#313137] rounded-lg px-2.5 text-white font-mono"
                           />
                         </div>
+                      </div>
+
+                      <div className="rounded-lg bg-[#0e0e11] border border-[#313137] p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                        <label className="flex items-center gap-2 cursor-pointer select-none">
+                          <input
+                            type="checkbox"
+                            checked={editAutoStopBlink}
+                            onChange={(e) => setEditAutoStopBlink(e.target.checked)}
+                            className="accent-[#fbbf24] w-3.5 h-3.5 cursor-pointer"
+                          />
+                          <span className="text-[11px] font-bold text-[#fbbf24] uppercase">
+                            Arrêt auto du clignotement à l’heure du match
+                          </span>
+                        </label>
+                        {editAutoStopBlink && (
+                          <input
+                            type="datetime-local"
+                            value={editBlinkStopLocal}
+                            onChange={(e) => setEditBlinkStopLocal(e.target.value)}
+                            className="min-h-[34px] text-xs bg-[#151518] border border-[#313137] rounded-md px-2.5 text-white font-mono"
+                          />
+                        )}
                       </div>
 
                       {/* Remplacement image pending -> ticket réglé */}

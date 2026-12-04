@@ -20,6 +20,28 @@ export function getSuperBankerSportMeta(sport?: SuperBankerSport | string): {
   }
 }
 
+export function isSuperBankerAlertActive(
+  item: SuperBankerItem | null | undefined,
+  nowMs: number = Date.now()
+): boolean {
+  if (!item || !item.isActive) return false;
+  if (
+    item.resultStatus === 'win' ||
+    item.resultStatus === 'loss' ||
+    item.resultStatus === 'void'
+  ) {
+    return false;
+  }
+  if (!item.imageUrl || !item.imageUrl.trim()) return false;
+  if (item.expiresAt) {
+    const stopMs = new Date(item.expiresAt).getTime();
+    if (!isNaN(stopMs) && nowMs >= stopMs) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export function formatParisDateTimeFull(isoOrDate?: string | Date | null): string {
   if (!isoOrDate) return '';
   const d = typeof isoOrDate === 'string' ? new Date(isoOrDate) : isoOrDate;

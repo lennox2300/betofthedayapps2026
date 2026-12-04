@@ -7,6 +7,7 @@ import { HistoryPage } from './HistoryPage';
 import { NewsHubPage } from './NewsHubPage';
 import { SuperBankerPage } from './SuperBankerPage';
 import { TicketVipAlertBadge } from './TicketVipAlertBadge';
+import { isSuperBankerAlertActive } from '../utils/superBankerUtils';
 import { BankerButton } from './BankerButton';
 import {
   ALL_MANAGED_SPORTS,
@@ -251,6 +252,7 @@ export default function VisitorView({
       : 0;
   const isVipOpenNow = Boolean(vipOpenConfig.enabled && vipOpenRemainingMs > 0);
   const isVipUser = isPersonalVip || isVipOpenNow;
+  const isBankerAlertBlinking = isSuperBankerAlertActive(activeSuperBanker, vipOpenNowTs);
 
   const formatVipOpenRemaining = (ms: number): string => {
     const totalSec = Math.max(0, Math.floor(ms / 1000));
@@ -1278,22 +1280,14 @@ export default function VisitorView({
       {/* 1. TOP STICKY HEADER */}
       <header className="sticky top-0 h-[44px] md:h-[54px] lg:h-[64px] shrink-0 border-b border-[#1d1d21] bg-[#09090b]/95 backdrop-blur-xl z-30 px-2.5 sm:px-4 md:px-6 lg:px-8">
         <div className="mx-auto max-w-[1400px] flex items-center justify-between gap-2 sm:gap-4 lg:gap-8 h-full">
-          {/* Alerte Ticket VIP (Téléphone uniquement) devant le titre du site + Logo Brand */}
+          {/* Logo Brand + Alerte Ticket VIP (Téléphone uniquement, après le titre BET OF THE DAY) */}
           <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0 shrink-0">
-            {activeSuperBanker && (
-              <span className="md:hidden inline-flex items-center shrink-0">
-                <TicketVipAlertBadge
-                  active={activePage === 'banker'}
-                  onClick={() => navigateToPage('banker')}
-                />
-              </span>
-            )}
             <button
               type="button"
               onClick={() => navigateToPage('home')}
               className={`inline-flex items-center justify-center overflow-hidden shrink-0 cursor-pointer select-none ${
-                activeSuperBanker
-                  ? 'w-[138px] h-[28px] sm:w-[152px] sm:h-[30px] md:w-[184px] md:h-[36px]'
+                isBankerAlertBlinking
+                  ? 'w-[126px] h-[26px] sm:w-[152px] sm:h-[30px] md:w-[184px] md:h-[36px]'
                   : 'w-[152px] h-[30px] sm:w-[184px] sm:h-[36px]'
               }`}
               aria-label={siteConfig.siteName}
@@ -1304,12 +1298,20 @@ export default function VisitorView({
                 alt={siteConfig.siteName}
                 draggable={false}
                 className={`max-w-none shrink-0 object-contain ${
-                  activeSuperBanker
-                    ? 'w-[180px] h-[27px] sm:w-[200px] sm:h-[30px] md:w-[240px] md:h-[36px]'
+                  isBankerAlertBlinking
+                    ? 'w-[164px] h-[25px] sm:w-[200px] sm:h-[30px] md:w-[240px] md:h-[36px]'
                     : 'w-[200px] h-[30px] sm:w-[240px] sm:h-[36px]'
                 }`}
               />
             </button>
+            {isBankerAlertBlinking && (
+              <span className="md:hidden inline-flex items-center shrink-0">
+                <TicketVipAlertBadge
+                  active={activePage === 'banker'}
+                  onClick={() => navigateToPage('banker')}
+                />
+              </span>
+            )}
           </div>
 
           {/* Top Bar Center Nav Links (PC >= 1024px) */}
@@ -1384,44 +1386,53 @@ export default function VisitorView({
           </nav>
 
           {/* Right badges & Actions */}
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             {sessionUser ? (
-              <div className="flex items-center gap-2">
-                <span className="mono text-[11px] font-bold text-white whitespace-nowrap hidden sm:inline">
+              <div className="flex items-center gap-1.5 sm:gap-2">
+                <span className="mono text-[11px] font-bold text-white whitespace-nowrap hidden md:inline">
                   {sessionUser.email?.toLowerCase() === 'mfktim@gmail.com' ? 'Boss' : sessionUser.firstName} 👋
                 </span>
-                {sessionUser.email?.toLowerCase() === 'mfktim@gmail.com' && onOpenAdmin && (
+                {sessionUser.email?.toLowerCase() === 'mfktim@gmail.com' && onOpenAdmin ? (
                   <button
                     type="button"
                     onClick={onOpenAdmin}
-                    className="mono text-[11px] font-black px-3 py-1 rounded-full bg-[#ffcc4d] text-black hover:bg-[#ffd86a] transition cursor-pointer shadow-[0_0_10px_rgba(255,204,77,0.3)] flex items-center gap-1"
+                    className="mono text-[10.5px] sm:text-[11px] font-black px-2.5 sm:px-3 py-1 rounded-full bg-[#ffcc4d] text-black hover:bg-[#ffd86a] transition cursor-pointer shadow-[0_0_10px_rgba(255,204,77,0.3)] flex items-center gap-1 whitespace-nowrap"
                     title="Accès Panel Admin"
                   >
                     👑 Admin
                   </button>
-                )}
-                {sessionUser.email?.toLowerCase() !== 'mfktim@gmail.com' && !isPersonalVip && (
-                  <button
-                    type="button"
-                    onClick={onOpenRegister}
-                    className="inline-flex w-[54px] h-[26px] rounded-full bg-black border border-[#fbbf24] hover:border-[#ffd86a] transition cursor-pointer shadow-[0_0_10px_rgba(255,204,77,0.3)] items-center justify-center overflow-hidden shrink-0"
-                    aria-label="Devenir VIP"
-                    title="Demander l'accès VIP"
+                ) : isPersonalVip ? (
+                  <span
+                    className="mono text-[10px] sm:text-[11px] font-black px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full bg-[#fbbf24]/15 border border-[#fbbf24]/55 text-[#fbbf24] whitespace-nowrap inline-flex items-center gap-1 shadow-[0_0_10px_rgba(251,191,36,0.18)]"
+                    title="Compte VIP actif"
                   >
-                    <span className="sr-only">VIP</span>
-                    <img
-                      src={siteConfig.badges.vipMenu}
-                      alt="VIP"
-                      draggable={false}
-                      className="w-[46px] h-[16px] max-w-none shrink-0 translate-y-[0.5px] object-contain"
-                    />
-                  </button>
+                    ⭐ Membre VIP
+                  </span>
+                ) : (
+                  <>
+                    <span
+                      className="mono text-[9.5px] sm:text-[11px] font-bold px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full bg-[#151518] border border-[#313137] text-[#e2e8f0] whitespace-nowrap inline-flex items-center"
+                      title="Compte membre connecté"
+                    >
+                      Membre
+                    </span>
+                    <button
+                      type="button"
+                      onClick={onOpenRegister}
+                      className="mono text-[9.5px] sm:text-[11px] font-black px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full bg-[#ffcc4d] hover:bg-[#ffd86a] text-black transition cursor-pointer shadow-[0_0_10px_rgba(255,204,77,0.28)] whitespace-nowrap"
+                      aria-label="Demander l'accès VIP"
+                      title="Demander l'accès VIP"
+                    >
+                      <span className="sm:hidden">Accès VIP</span>
+                      <span className="hidden sm:inline">Demander VIP</span>
+                    </button>
+                  </>
                 )}
                 {onLogout && (
                   <button
                     type="button"
                     onClick={onLogout}
-                    className="mono text-[11px] font-bold px-3 py-1 rounded-full bg-[#1d1d21] hover:bg-[#26262b] text-zinc-300 hover:text-white border border-[#313137] transition cursor-pointer"
+                    className="mono text-[10px] sm:text-[11px] font-bold px-2.5 sm:px-3 py-0.5 sm:py-1 rounded-full bg-[#1d1d21] hover:bg-[#26262b] text-zinc-300 hover:text-white border border-[#313137] transition cursor-pointer whitespace-nowrap"
                   >
                     Sortir
                   </button>
@@ -1432,22 +1443,23 @@ export default function VisitorView({
                 <button
                   type="button"
                   onClick={onOpenLogin}
-                  className="mono text-[11px] font-bold px-3 py-1 rounded-full bg-transparent hover:bg-white/5 border border-[#313137] text-zinc-300 hover:text-white transition cursor-pointer"
+                  className="mono text-[10.5px] sm:text-[11px] font-bold px-2.5 sm:px-3 py-1 rounded-full bg-transparent hover:bg-white/5 border border-[#313137] text-zinc-300 hover:text-white transition cursor-pointer whitespace-nowrap"
                 >
                   Connexion
                 </button>
                 <button
                   type="button"
                   onClick={onOpenRegister}
-                  className="hidden md:inline-flex w-[54px] h-[26px] rounded-full bg-black border border-[#fbbf24] hover:border-[#ffd86a] transition cursor-pointer shadow-[0_0_10px_rgba(255,204,77,0.3)] items-center justify-center overflow-hidden shrink-0"
-                  aria-label="VIP"
+                  className="inline-flex w-[46px] sm:w-[54px] h-[24px] sm:h-[26px] rounded-full bg-black border border-[#fbbf24] hover:border-[#ffd86a] transition cursor-pointer shadow-[0_0_10px_rgba(255,204,77,0.3)] items-center justify-center overflow-hidden shrink-0"
+                  aria-label="Devenir VIP"
+                  title="Demander l'accès VIP"
                 >
                   <span className="sr-only">VIP</span>
                   <img
                     src={siteConfig.badges.vipMenu}
                     alt="VIP"
                     draggable={false}
-                    className="w-[46px] h-[16px] max-w-none shrink-0 translate-y-[0.5px] object-contain"
+                    className="w-[40px] sm:w-[46px] h-[14px] sm:h-[16px] max-w-none shrink-0 translate-y-[0.5px] object-contain"
                   />
                 </button>
               </>
@@ -1766,7 +1778,7 @@ export default function VisitorView({
                 })}
 
                 <BankerButton
-                  isLive={Boolean(activeSuperBanker)}
+                  isLive={isBankerAlertBlinking}
                   active={activePage === 'banker'}
                   onClick={() => navigateToPage('banker')}
                   size="xs"
@@ -1909,7 +1921,7 @@ export default function VisitorView({
                 })}
 
                 <BankerButton
-                  isLive={Boolean(activeSuperBanker)}
+                  isLive={isBankerAlertBlinking}
                   active={activePage === 'banker'}
                   onClick={() => navigateToPage('banker')}
                   size="md"
@@ -1932,6 +1944,7 @@ export default function VisitorView({
               accentColor={currentTheme.color}
               sportLabel={sport === 'All' ? 'Tout' : getMainSportLabel(sport)}
               isVipUser={isVipUser}
+              isAuthenticated={Boolean(sessionUser)}
               expandedAnalysis={expandedAnalysis}
               onToggleAnalysis={toggleAnalysis}
               onSelectTipster={(rId) => {
@@ -2001,6 +2014,7 @@ export default function VisitorView({
               allBankers={superBankers}
               picks={picks}
               isVipUser={isVipUser}
+              isAuthenticated={Boolean(sessionUser)}
               onOpenLogin={onOpenLogin}
               onOpenRegister={onOpenRegister}
             />
@@ -2089,14 +2103,14 @@ export default function VisitorView({
               <div className="shrink-0 flex items-center">
                 <span className="md:hidden">
                   <BankerButton
-                    isLive={Boolean(activeSuperBanker)}
+                    isLive={isBankerAlertBlinking}
                     onClick={() => navigateToPage('banker')}
                     size="xs"
                   />
                 </span>
                 <span className="hidden md:inline-flex">
                   <BankerButton
-                    isLive={Boolean(activeSuperBanker)}
+                    isLive={isBankerAlertBlinking}
                     onClick={() => navigateToPage('banker')}
                     size="md"
                   />
@@ -2195,6 +2209,7 @@ export default function VisitorView({
                 agents={agents}
                 accentColor={currentTheme.color}
                 isVipUser={isVipUser}
+                isAuthenticated={Boolean(sessionUser)}
                 expandedAnalysis={expandedAnalysis}
                 onToggleAnalysis={toggleAnalysis}
                 onSelectTipster={(rId) => {

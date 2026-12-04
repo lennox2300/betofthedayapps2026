@@ -1,4 +1,5 @@
 import React from 'react';
+import { useSiteConfig } from '../utils/siteBranding';
 
 interface UsSportIconProps {
   size?: 'xs' | 'sm' | 'md' | 'lg';
@@ -18,6 +19,7 @@ export const UsSportIcon: React.FC<UsSportIconProps> = ({
   className = '',
   title = 'Sport US',
 }) => {
+  const siteConfig = useSiteConfig();
   const dims = SIZE_MAP[size];
   return (
     <span
@@ -25,7 +27,7 @@ export const UsSportIcon: React.FC<UsSportIconProps> = ({
       className={`inline-flex items-center justify-center shrink-0 overflow-visible select-none align-middle -translate-y-[1.5px] ${dims.box} ${className}`}
     >
       <img
-        src="/assets/aistudio/Us-Sport_effb61fc.svg"
+        src={siteConfig.badges.usSportMenu}
         alt="US"
         draggable={false}
         className={`${dims.img} max-w-none shrink-0 object-contain drop-shadow-[0_1px_1px_rgba(0,0,0,0.45)]`}

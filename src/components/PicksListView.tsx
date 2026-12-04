@@ -49,6 +49,7 @@ interface PicksListViewProps {
   agents: SportAgent[];
   accentColor: string;
   isVipUser: boolean;
+  isAuthenticated?: boolean;
   expandedAnalysis: Record<string, boolean>;
   onToggleAnalysis: (id: string) => void;
   onSelectTipster?: (rubriqueId: RubriqueKey) => void;
@@ -130,6 +131,7 @@ export const PicksListView: React.FC<PicksListViewProps> = ({
   agents: _agents,
   accentColor,
   isVipUser,
+  isAuthenticated = false,
   expandedAnalysis,
   onToggleAnalysis,
   onSelectTipster: _onSelectTipster,
@@ -761,15 +763,17 @@ export const PicksListView: React.FC<PicksListViewProps> = ({
                                       onClick={onOpenRegister}
                                       className="mono text-[10px] font-black px-2.5 py-1 rounded-md bg-[#fbbf24] text-black hover:bg-[#fcd34d] transition cursor-pointer"
                                     >
-                                      Devenir VIP
+                                      {isAuthenticated ? 'Demander VIP' : 'Devenir VIP'}
                                     </button>
-                                    <button
-                                      type="button"
-                                      onClick={onOpenLogin}
-                                      className="mono text-[10px] font-bold px-2 py-1 rounded-md border border-[#404048] text-[#c3ccdb] hover:text-white transition cursor-pointer"
-                                    >
-                                      Connexion
-                                    </button>
+                                    {!isAuthenticated && (
+                                      <button
+                                        type="button"
+                                        onClick={onOpenLogin}
+                                        className="mono text-[10px] font-bold px-2 py-1 rounded-md border border-[#404048] text-[#c3ccdb] hover:text-white transition cursor-pointer"
+                                      >
+                                        Connexion
+                                      </button>
+                                    )}
                                   </div>
                                 </div>
                               ) : isCombi ? (
@@ -1066,15 +1070,17 @@ export const PicksListView: React.FC<PicksListViewProps> = ({
                                     onClick={onOpenRegister}
                                     className="mono text-[10px] font-black px-2.5 py-1 rounded-md bg-[#fbbf24] text-black hover:bg-[#fcd34d] transition cursor-pointer"
                                   >
-                                    Devenir VIP
+                                    {isAuthenticated ? 'Demander VIP' : 'Devenir VIP'}
                                   </button>
-                                  <button
-                                    type="button"
-                                    onClick={onOpenLogin}
-                                    className="mono text-[10px] font-bold px-2 py-1 rounded-md border border-[#404048] text-[#c3ccdb] hover:text-white transition cursor-pointer"
-                                  >
-                                    Connexion
-                                  </button>
+                                  {!isAuthenticated && (
+                                    <button
+                                      type="button"
+                                      onClick={onOpenLogin}
+                                      className="mono text-[10px] font-bold px-2 py-1 rounded-md border border-[#404048] text-[#c3ccdb] hover:text-white transition cursor-pointer"
+                                    >
+                                      Connexion
+                                    </button>
+                                  )}
                                 </div>
                               </div>
                             ) : isCombi ? (
@@ -1356,12 +1362,44 @@ export const PicksListView: React.FC<PicksListViewProps> = ({
                   </div>
 
                   <div className="flex items-center justify-end mb-[6px]">
-                    <span className="inline-flex items-center justify-between gap-1 min-w-[54px] px-[6px] h-[17px] rounded-[5px] bg-[#070709] border border-[#1d1d21] border-t-[#070709] border-b-[#313137]/70 shadow-[inset_0_1px_3px_rgba(0,0,0,0.65)] mono tabular-nums whitespace-nowrap">
-                      <MiseLabelIcon />
-                      <span className="text-[8.5px] font-extrabold text-[#cbd5e1]">
-                        {formatStakeDisplay(p.stakeUnits).replace(' €', '€')}
+                    {code === 'P' ? (
+                      <span className="inline-flex items-center justify-between gap-1 min-w-[54px] px-[6px] h-[17px] rounded-[5px] bg-[#070709] border border-[#1d1d21] border-t-[#070709] border-b-[#313137]/70 shadow-[inset_0_1px_3px_rgba(0,0,0,0.65)] mono tabular-nums whitespace-nowrap">
+                        <MiseLabelIcon />
+                        <span className="text-[8.5px] font-extrabold text-[#cbd5e1]">
+                          {formatStakeDisplay(p.stakeUnits).replace(' €', '€')}
+                        </span>
                       </span>
-                    </span>
+                    ) : (
+                      (() => {
+                        const mobileProfit = getPickProfit(p);
+                        const mobileProfitAbs = Math.abs(mobileProfit).toLocaleString('fr-FR', {
+                          minimumFractionDigits: Number.isInteger(mobileProfit) ? 0 : 2,
+                          maximumFractionDigits: 2,
+                        });
+                        const mobileProfitText =
+                          mobileProfit > 0
+                            ? `+${mobileProfitAbs}€`
+                            : mobileProfit < 0
+                            ? `-${mobileProfitAbs}€`
+                            : '0€';
+                        const mobileProfitColor =
+                          code === 'W' || mobileProfit > 0
+                            ? 'text-[#34d399]'
+                            : code === 'L' || mobileProfit < 0
+                            ? 'text-[#f87171]'
+                            : 'text-[#cbd5e1]';
+                        return (
+                          <span className="inline-flex items-center justify-between gap-1 min-w-[54px] px-[6px] h-[17px] rounded-[5px] bg-[#070709] border border-[#1d1d21] border-t-[#070709] border-b-[#313137]/70 shadow-[inset_0_1px_3px_rgba(0,0,0,0.65)] mono tabular-nums whitespace-nowrap">
+                            <span className="text-[7px] font-black uppercase tracking-[0.04em] text-[#9aa7bd] leading-none">
+                              GAINS
+                            </span>
+                            <span className={`text-[8.5px] font-extrabold ${mobileProfitColor}`}>
+                              {mobileProfitText}
+                            </span>
+                          </span>
+                        );
+                      })()
+                    )}
                   </div>
 
                   {/* CONTENT BODY : LOCKED vs COMBI vs SIMPLE */}

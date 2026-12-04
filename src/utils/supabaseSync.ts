@@ -343,7 +343,7 @@ function buildPublicTeasersPayload(
       stakeUnits: i.stakeUnits,
       isVip: i.isVip,
       isActive: true,
-      expiresAt: null,
+      expiresAt: i.expiresAt || null,
       createdAt: i.createdAt,
     }));
 
@@ -378,7 +378,7 @@ function getTeasersSignature(entries: unknown): string {
       if (e.kind === 'vip_pick') {
         return `vp:${e.id}:${e.agentId || ''}:${e.sport || ''}:${e.league || ''}:${e.pickType || ''}:${e.odds || ''}:${e.stakeUnits || ''}:${e.dateTime || ''}:${e.selectionsCount || 0}`;
       }
-      return `sb:${e.id}:${e.title || ''}:${e.sport || ''}:${e.odds || ''}:${e.stakeUnits || ''}:${e.isVip ? 1 : 0}:${e.dateTime || ''}`;
+      return `sb:${e.id}:${e.title || ''}:${e.sport || ''}:${e.odds || ''}:${e.stakeUnits || ''}:${e.isVip ? 1 : 0}:${e.dateTime || ''}:${e.expiresAt || ''}`;
     })
     .filter(Boolean)
     .sort()
@@ -494,15 +494,13 @@ export async function syncAllFromSupabase(): Promise<boolean> {
                 mapped.resultStatus === 'win' ||
                 mapped.resultStatus === 'loss' ||
                 mapped.resultStatus === 'void';
-              const isLegacyExpired =
-                !isSettled && (mapped.expiresAt !== null || mapped.resultStatus === 'archived');
-              if (isLegacyExpired) {
+              const isLegacyArchived = !isSettled && mapped.resultStatus === 'archived';
+              if (isLegacyArchived) {
                 migratedLegacyBankers = true;
                 return {
                   ...mapped,
                   isActive: true,
                   resultStatus: 'live' as const,
-                  expiresAt: null,
                 };
               }
               return mapped;
@@ -631,7 +629,7 @@ export async function syncAllFromSupabase(): Promise<boolean> {
                 stakeUnits: typeof t.stakeUnits === 'number' ? t.stakeUnits : undefined,
                 isVip: true,
                 isActive: Boolean(t.isActive),
-                expiresAt: null,
+                expiresAt: t.expiresAt || null,
                 resultStatus: 'live',
                 createdAt: t.createdAt || t.dateTime || new Date().toISOString(),
               });

@@ -40,6 +40,7 @@ interface HistoryPageProps {
   accentColor: string;
   sportLabel?: string;
   isVipUser: boolean;
+  isAuthenticated?: boolean;
   expandedAnalysis: Record<string, boolean>;
   onToggleAnalysis: (id: string) => void;
   onSelectTipster: (rubriqueId: RubriqueKey) => void;
@@ -85,6 +86,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
   rubriqueDisplayName,
   accentColor,
   isVipUser,
+  isAuthenticated = false,
   expandedAnalysis,
   onToggleAnalysis,
   onSelectTipster,
@@ -702,6 +704,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
         agents={agents}
         accentColor={effectiveAccent}
         isVipUser={isVipUser}
+        isAuthenticated={isAuthenticated}
         expandedAnalysis={expandedAnalysis}
         onToggleAnalysis={onToggleAnalysis}
         onSelectTipster={onSelectTipster}
@@ -1129,6 +1132,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
                     agents={agents}
                     accentColor={effectiveAccent}
                     isVipUser={isVipUser}
+                    isAuthenticated={isAuthenticated}
                     expandedAnalysis={expandedAnalysis}
                     onToggleAnalysis={onToggleAnalysis}
                     onSelectTipster={onSelectTipster}

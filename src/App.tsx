@@ -24,6 +24,7 @@ import {
   useSiteConfig,
 } from './utils/siteBranding';
 import { cleanBareUrlHash, updateRouteSeoMeta } from './utils/seo';
+import { CookieConsentBanner } from './components/CookieConsentBanner';
 
 type AppView = 'visitor' | 'vip' | 'admin' | FooterPageKey;
 
@@ -1299,6 +1300,14 @@ export default function App() {
         </div>
       )}
 
+      <CookieConsentBanner
+        onOpenPrivacy={openFooterPage}
+        onConsentChange={(choice) => {
+          if (choice === 'accepted') {
+            initOneSignalIfConfigured();
+          }
+        }}
+      />
     </div>
   );
 }

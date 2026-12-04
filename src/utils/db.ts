@@ -1236,21 +1236,13 @@ export const dbStore = {
 
       const updated: SuperBankerItem[] = parsed.map((item) => {
         const isSettled = item.resultStatus === 'win' || item.resultStatus === 'loss' || item.resultStatus === 'void';
-        const isLegacyExpired = !isSettled && (item.expiresAt !== null || item.resultStatus === 'archived');
-        if (isLegacyExpired) {
+        const isLegacyArchived = !isSettled && item.resultStatus === 'archived';
+        if (isLegacyArchived) {
           changed = true;
           return {
             ...item,
             isActive: true,
             resultStatus: 'live',
-            expiresAt: null,
-          };
-        }
-        if (item.expiresAt !== null) {
-          changed = true;
-          return {
-            ...item,
-            expiresAt: null,
           };
         }
         return item;

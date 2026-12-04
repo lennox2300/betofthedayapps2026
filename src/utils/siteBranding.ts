@@ -8,6 +8,7 @@ export type FooterPageKey = 'faqs' | 'conf' | 'cgu' | 'mentions' | 'about' | 'co
 export type SiteBadgeKey =
   | 'headerLogo'
   | 'vipMenu'
+  | 'usSportMenu'
   | 'ticketVipTab'
   | 'vipFormTicket'
   | 'ticketVipSealSolid'
@@ -76,6 +77,7 @@ export const SITE_CONFIG_UPDATED_EVENT = 'betofday:site-config-updated';
 export const DEFAULT_BADGE_URLS: Record<SiteBadgeKey, string> = {
   headerLogo: '/assets/aistudio/Bet-Of-The-Day-320x48_1__95c99d04.svg',
   vipMenu: '/assets/aistudio/Vip2-144x48_copie_3_8fef6e02.svg',
+  usSportMenu: '/assets/aistudio/Us-Sport_effb61fc.svg',
   ticketVipTab: '/assets/aistudio/ticket-vip-oneline-320x48_a77f58cc.svg',
   vipFormTicket: '/assets/aistudio/prono-vip-naturel-320x48_5c3054ca.svg',
   ticketVipSealSolid: '/assets/aistudio/Badge-Solide-480x480_aaea7831.svg',
@@ -97,9 +99,15 @@ export const BADGE_SLOT_META: Array<{
   },
   {
     key: 'vipMenu',
-    title: 'Logo menu VIP (Stats, Actualités, Boutons VIP)',
-    hint: 'Utilisé dans les menus VIP, les filtres Actualités / Stats et le badge VIP des cartes.',
+    title: 'Logo VIP à l’intérieur du menu (Stats, Actualités, Cartes)',
+    hint: 'Utilisé dans la barre de menu VIP, les filtres Accueil / Historique / Stats et le badge VIP des cartes.',
     dimensions: '144 × 48 px · SVG ou PNG transparent',
+  },
+  {
+    key: 'usSportMenu',
+    title: 'Logo US à l’intérieur du menu (Sport US / Multisport)',
+    hint: 'Affiché dans le menu VIP après Tennis (US), dans Stats, Historique, Super Banker et les fiches Multisport.',
+    dimensions: '64 × 64 px · SVG ou PNG transparent',
   },
   {
     key: 'vipFormTicket',
@@ -116,7 +124,7 @@ export const BADGE_SLOT_META: Array<{
   {
     key: 'ticketVipSealSolid',
     title: 'Sceau clignotant Ticket VIP — Plein (Solide)',
-    hint: 'Médaillon animé devant le titre du site lorsqu’un Ticket VIP est en ligne.',
+    hint: 'Médaillon animé après le titre du site lorsqu’un Ticket VIP est en ligne (s’arrête au coup d’envoi).',
     dimensions: '480 × 480 px · SVG ou PNG transparent',
   },
   {

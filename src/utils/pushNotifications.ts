@@ -1,6 +1,7 @@
 import { Broadcast, Pick, SportAgent, SuperBankerItem } from '../types';
 import { dbStore } from './db';
 import { isSupabaseConfigured, supabase } from './supabaseClient';
+import { getCookieConsentChoice } from '../components/CookieConsentBanner';
 
 declare global {
   interface Window {
@@ -12,6 +13,7 @@ let oneSignalInitializedAppId: string | null = null;
 
 export function initOneSignalIfConfigured(): void {
   if (typeof window === 'undefined') return;
+  if (getCookieConsentChoice() !== 'accepted') return;
   try {
     const cfg = dbStore.getNotificationsConfig();
     const appId = (cfg.oneSignal?.appId || '').trim();
@@ -175,7 +177,7 @@ export function triggerAutoPushForSuperBanker(item: SuperBankerItem): void {
   if (!cfg.enabled || !cfg.oneSignal?.isProduction || !cfg.automatic.onNewVipPick) return;
 
   void sendPushNotification({
-    title: '⚡ Ticket VIP Dernière Minute',
+    title: '⚡ Nouveau Ticket VIP',
     message: `${item.title}${item.odds ? ` — Cote ${item.odds}` : ''}`,
     url: '/',
     segment: item.isVip ? 'vip' : 'all',
