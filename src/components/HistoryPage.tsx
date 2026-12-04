@@ -6,6 +6,8 @@ import { MonthlyRecapCards } from './MonthlyRecapCards';
 import { UsSportIcon } from './UsSportIcon';
 import {
   RubriqueKey,
+  comparePicksChronologicalAsc,
+  comparePicksDayDescTimeAsc,
   formatEuroSigned,
   getPickOutcomeCode,
   getPickProfit,
@@ -195,17 +197,22 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
   }, [scopedBasePicks, historyStatusFilter]);
 
   const scopedPicks = useMemo(() => {
-    if (historySport === 'all') return scopedBasePicks;
-    return scopedBasePicks.filter((p) => classifyPickSport(p) === historySport);
-  }, [scopedBasePicks, historySport]);
+    const filtered =
+      historySport === 'all'
+        ? scopedBasePicks
+        : scopedBasePicks.filter((p) => classifyPickSport(p) === historySport);
+    return [...filtered].sort(
+      selectedDayIso ? comparePicksChronologicalAsc : comparePicksDayDescTimeAsc
+    );
+  }, [scopedBasePicks, historySport, selectedDayIso]);
 
   const seasonArchives = useMemo(() => loadSeasonArchives(), [profileAllPicks, todayMonthKey]);
 
-  // Paris réglés du mois (triés du plus récent au plus ancien) : 8 premiers dans la liste, 9e et + dans le volet du mois
+  // Paris réglés du mois (jour récent en premier, et par heure chronologique dans chaque journée) : 8 premiers dans la liste, 9e et + dans le volet du mois
   const settledScopedMonthPicks = useMemo(() => {
     return scopedPicks
       .filter((p) => isPickSettled(p.status))
-      .sort((a, b) => new Date(b.dateTime).getTime() - new Date(a.dateTime).getTime());
+      .sort(comparePicksDayDescTimeAsc);
   }, [scopedPicks]);
 
   const overflowMonthPicks = useMemo(() => {
@@ -225,7 +232,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
         if (historySport !== 'all' && classifyPickSport(p) !== historySport) return false;
         return true;
       })
-      .sort((a, b) => new Date(b.dateTime).getTime() - new Date(a.dateTime).getTime());
+      .sort(comparePicksDayDescTimeAsc);
   }, [profileAllPicks, selectedDayIso, prevMonthKey, historySport]);
 
   const prevMonthVoletStats = useMemo(() => {
@@ -711,6 +718,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
         onOpenLogin={onOpenLogin}
         onOpenRegister={onOpenRegister}
         showPagination={false}
+        sortMode={selectedDayIso ? 'chronological' : 'day-desc-time-asc'}
         maxVisibleItems={selectedDayIso ? undefined : 8}
         overflowArchiveCount={selectedDayIso ? 0 : overflowMonthPicks.length}
         overflowMonthLabel={currentMonthLabel}
@@ -945,6 +953,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
                     agents={agents}
                     accentColor={effectiveAccent}
                     isVipUser={isVipUser}
+                    isAuthenticated={isAuthenticated}
                     expandedAnalysis={expandedAnalysis}
                     onToggleAnalysis={onToggleAnalysis}
                     onSelectTipster={onSelectTipster}
@@ -953,6 +962,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
                     showPagination={false}
                     showFilters={false}
                     homeCompactMode={false}
+                    sortMode="day-desc-time-asc"
                   />
                 ) : (
                   <div className="rounded-xl bg-[#0e0e11] border border-[#27272c] px-4 py-4 text-center text-[12px] text-[#c3ccdb]">
@@ -1141,6 +1151,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
                     showPagination={false}
                     showFilters={false}
                     homeCompactMode={false}
+                    sortMode="day-desc-time-asc"
                   />
                 )}
               </div>

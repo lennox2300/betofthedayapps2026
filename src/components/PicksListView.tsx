@@ -13,6 +13,8 @@ import { getSelectionSportEmoji, isGenericUsSport, MainSportCategory } from '../
 import {
   OutcomeCode,
   RubriqueKey,
+  comparePicksChronologicalAsc,
+  comparePicksDayDescTimeAsc,
   formatEuroPlain,
   formatEuroSigned,
   formatPickDateParts,
@@ -22,6 +24,7 @@ import {
   getSpaceMeta,
   isPickPending,
   isPickSettled,
+  sortPickSelectionsChronological,
 } from '../utils/pickDisplay';
 
 export type HistorySportFilterOption = 'all' | MainSportCategory;
@@ -77,6 +80,7 @@ interface PicksListViewProps {
   retentionNotice?: string;
   onSeeMoreHistory?: () => void;
   seeMoreHistoryLabel?: string;
+  sortMode?: 'chronological' | 'day-desc-time-asc';
 }
 
 function formatShortScoreDisplay(score?: string, sport?: string): string {
@@ -159,6 +163,7 @@ export const PicksListView: React.FC<PicksListViewProps> = ({
   retentionNotice,
   onSeeMoreHistory,
   seeMoreHistoryLabel,
+  sortMode,
 }) => {
   const siteConfig = useSiteConfig();
   const [internalStatusFilter, setInternalStatusFilter] = useState<StatusFilter>('all');
@@ -208,8 +213,10 @@ export const PicksListView: React.FC<PicksListViewProps> = ({
     };
   }, [picks]);
 
+  const effectiveSortMode = sortMode || (homeCompactMode ? 'chronological' : 'day-desc-time-asc');
+
   const filteredPicks = useMemo(() => {
-    return picks.filter((p) => {
+    const base = picks.filter((p) => {
       const code = getPickOutcomeCode(p.status);
       if (!homeCompactMode && statusFilter === 'all') {
         return code !== 'P';
@@ -219,7 +226,12 @@ export const PicksListView: React.FC<PicksListViewProps> = ({
       }
       return true;
     });
-  }, [picks, statusFilter, homeCompactMode]);
+    return [...base].sort(
+      effectiveSortMode === 'chronological'
+        ? comparePicksChronologicalAsc
+        : comparePicksDayDescTimeAsc
+    );
+  }, [picks, statusFilter, homeCompactMode, effectiveSortMode]);
 
   const effectivePagination = showPagination && maxVisibleItems === undefined;
   const totalPages = effectivePagination ? Math.max(1, Math.ceil(filteredPicks.length / perPage)) : 1;
@@ -869,7 +881,7 @@ export const PicksListView: React.FC<PicksListViewProps> = ({
                           {/* Sous-lignes Combiné (ouvert si en cours, fermé si validé) */}
                           {isCombi && isComboOpen && !isLocked && p.selections && (
                             <div className="space-y-[5px] -mt-[3px] mb-[7px]">
-                              {p.selections.map((sel, sIdx) => {
+                              {sortPickSelectionsChronological(p.selections).map((sel, sIdx) => {
                                 const selScore =
                                   sel.status && sel.status !== 'pending'
                                     ? formatShortScoreDisplay(sel.score, sel.sport || p.sport)
@@ -1213,7 +1225,7 @@ export const PicksListView: React.FC<PicksListViewProps> = ({
                         {/* Combiné Sub-rows (PC) */}
                         {isCombi && isComboOpen && !isLocked && p.selections && (
                           <div className="bg-[#0e0e11]/70 border-t border-[#1d1d21]/70">
-                            {p.selections.map((sel, sIdx) => (
+                            {sortPickSelectionsChronological(p.selections).map((sel, sIdx) => (
                                 <div
                                   key={`${p.id}-sel-${sIdx}`}
                                   className="grid grid-cols-[64px_138px_106px_minmax(182px,1fr)_44px_50px_76px_46px_74px] xl:grid-cols-[74px_158px_116px_minmax(244px,1fr)_52px_58px_92px_54px_86px] items-start gap-x-1.5 xl:gap-x-2.5 px-3 xl:px-3.5 py-2 min-h-[42px] border-b border-[#1d1d21]/50 last:border-b-0"
@@ -1451,7 +1463,7 @@ export const PicksListView: React.FC<PicksListViewProps> = ({
                     <>
                       {/* FRAME DES MATCHS DU COMBINÉ */}
                       <div className="col-span-full border border-white/10 rounded-[5px] px-[3px] py-[4px] mx-[-3px] my-[1px] bg-[#070709] grid grid-cols-[34px_minmax(0,1fr)_auto] gap-x-[4px] gap-y-[1px] items-center">
-                        {(p.selections || []).map((sel, sIdx) => {
+                        {sortPickSelectionsChronological(p.selections).map((sel, sIdx) => {
                           const selCode = getPickOutcomeCode(sel.status);
                           const legSport = sel.sport || p.sport;
                           const legShortScore =

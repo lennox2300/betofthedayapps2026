@@ -18,7 +18,14 @@ import {
   isSuperBankerSettled,
   loadSuperBankerArchives,
 } from '../utils/superBankerArchive';
-import { formatEuroSigned } from '../utils/pickDisplay';
+import {
+  compareDateTimesAsc,
+  compareDateTimesDayDescTimeAsc,
+  formatEuroSigned,
+  getLocalDateTimeString,
+  parseLocalDateTimeToIso,
+} from '../utils/pickDisplay';
+import { KickoffDateTimePicker } from './KickoffDateTimePicker';
 import { DB_UPDATED_EVENT } from '../utils/supabaseSync';
 import { triggerAutoPushForSuperBanker } from '../utils/pushNotifications';
 import {
@@ -36,12 +43,7 @@ import {
 } from 'lucide-react';
 
 function getLocalDateTimeValue(d: Date = new Date()): string {
-  const year = d.getFullYear();
-  const month = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  const hours = String(d.getHours()).padStart(2, '0');
-  const minutes = String(d.getMinutes()).padStart(2, '0');
-  return `${year}-${month}-${day}T${hours}:${minutes}`;
+  return getLocalDateTimeString(d);
 }
 
 const TITLE_PRESETS = [
@@ -200,14 +202,14 @@ export const AdminSuperBankerTab: React.FC<{ onChangeCount?: (activeCount: numbe
       return;
     }
 
-    const parsedDate = dateTimeLocal ? new Date(dateTimeLocal) : new Date();
-    const isoDate = isNaN(parsedDate.getTime()) ? new Date().toISOString() : parsedDate.toISOString();
+    const isoDate = parseLocalDateTimeToIso(dateTimeLocal);
 
     let resolvedExpiresAt: string | null = null;
     if (autoStopBlink && blinkStopLocal) {
-      const parsedStop = new Date(blinkStopLocal);
-      if (!isNaN(parsedStop.getTime()) && parsedStop.getTime() > Date.now() + 60_000) {
-        resolvedExpiresAt = parsedStop.toISOString();
+      const stopIso = parseLocalDateTimeToIso(blinkStopLocal);
+      const parsedStopMs = new Date(stopIso).getTime();
+      if (!isNaN(parsedStopMs) && parsedStopMs > Date.now() + 60_000) {
+        resolvedExpiresAt = stopIso;
       }
     }
 
@@ -340,8 +342,9 @@ export const AdminSuperBankerTab: React.FC<{ onChangeCount?: (activeCount: numbe
       return;
     }
 
-    const d = editDateLocal ? new Date(editDateLocal) : new Date(item.dateTime);
-    const isoDate = isNaN(d.getTime()) ? item.dateTime : d.toISOString();
+    const isoDate = editDateLocal
+      ? parseLocalDateTimeToIso(editDateLocal, item.dateTime)
+      : item.dateTime;
 
     const nextStatus = forcedResult
       ? forcedResult
@@ -354,10 +357,7 @@ export const AdminSuperBankerTab: React.FC<{ onChangeCount?: (activeCount: numbe
 
     let nextExpiresAt: string | null = null;
     if (!forcedResult && editAutoStopBlink && editBlinkStopLocal) {
-      const parsedStop = new Date(editBlinkStopLocal);
-      if (!isNaN(parsedStop.getTime())) {
-        nextExpiresAt = parsedStop.toISOString();
-      }
+      nextExpiresAt = parseLocalDateTimeToIso(editBlinkStopLocal, item.expiresAt || undefined);
     }
 
     dbStore.saveSuperBankerItem(
@@ -545,20 +545,16 @@ export const AdminSuperBankerTab: React.FC<{ onChangeCount?: (activeCount: numbe
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           {/* Date et Heure */}
           <div>
-            <label className="block text-[11px] text-[#c3ccdb] uppercase tracking-wider font-bold mb-1.5">
-              Date et Heure du ticket / match *
-            </label>
-            <input
-              type="datetime-local"
+            <KickoffDateTimePicker
+              label="Date et Heure du ticket / match *"
               value={dateTimeLocal}
-              onChange={(e) => {
-                const val = e.target.value;
+              onChange={(val) => {
                 setDateTimeLocal(val);
                 if (!blinkStopManuallyEdited) {
                   setBlinkStopLocal(val);
                 }
               }}
-              className="w-full min-h-[42px] text-[13px] bg-[#0e0e11] border border-[#313137] rounded-lg px-3 py-2 text-white focus:outline-none focus:border-[#fbbf24] font-mono"
+              theme="dark-inputs"
             />
           </div>
 
@@ -594,18 +590,20 @@ export const AdminSuperBankerTab: React.FC<{ onChangeCount?: (activeCount: numbe
             </label>
             {autoStopBlink ? (
               <>
-                <input
-                  type="datetime-local"
+                <KickoffDateTimePicker
                   value={blinkStopLocal}
-                  onChange={(e) => {
-                    setBlinkStopLocal(e.target.value);
+                  onChange={(val) => {
+                    setBlinkStopLocal(val);
                     setBlinkStopManuallyEdited(true);
                   }}
-                  className="w-full min-h-[34px] text-[12px] bg-[#151518] border border-[#313137] rounded-md px-2.5 py-1 text-white focus:outline-none focus:border-[#fbbf24] font-mono"
+                  theme="dark-inputs"
+                  compact={true}
+                  showPresets={false}
                 />
                 <p className="text-[10px] text-[#9aa7bd] leading-snug">
-                  {blinkStopLocal && !isNaN(new Date(blinkStopLocal).getTime()) && new Date(blinkStopLocal).getTime() > nowMs + 60_000
-                    ? `⏱️ Clignote jusqu’à ${formatParisDateTimeFull(blinkStopLocal)} (ticket reste visible ensuite)`
+                  {blinkStopLocal &&
+                  new Date(parseLocalDateTimeToIso(blinkStopLocal)).getTime() > nowMs + 60_000
+                    ? `⏱️ Clignote jusqu’à ${formatParisDateTimeFull(parseLocalDateTimeToIso(blinkStopLocal))} (ticket reste visible ensuite)`
                     : 'Heure actuelle/passée → clignotement continu jusqu’à résultat'}
                 </p>
               </>
@@ -808,7 +806,16 @@ export const AdminSuperBankerTab: React.FC<{ onChangeCount?: (activeCount: numbe
           </p>
         ) : (
           <div className="space-y-3">
-            {items.map((item) => {
+            {[...items]
+              .sort((a, b) => {
+                const aLive = a.isActive && !isSuperBankerSettled(a);
+                const bLive = b.isActive && !isSuperBankerSettled(b);
+                if (aLive !== bLive) return aLive ? -1 : 1;
+                return aLive
+                  ? compareDateTimesAsc(a.dateTime, b.dateTime, a.createdAt, b.createdAt)
+                  : compareDateTimesDayDescTimeAsc(a.dateTime, b.dateTime, a.createdAt, b.createdAt);
+              })
+              .map((item) => {
               const sMeta = getSuperBankerSportMeta(item.sport);
               const isLiveNow = item.isActive;
               const odds = getSuperBankerOdds(item);
@@ -1089,15 +1096,13 @@ export const AdminSuperBankerTab: React.FC<{ onChangeCount?: (activeCount: numbe
                             className="w-full min-h-[38px] text-xs font-bold bg-[#0e0e11] border border-[#313137] rounded-lg px-3 text-white font-mono"
                           />
                         </div>
-                        <div>
-                          <label className="block text-[10.5px] text-[#c3ccdb] uppercase font-bold mb-1">
-                            Date et Heure
-                          </label>
-                          <input
-                            type="datetime-local"
+                        <div className="sm:col-span-3 md:col-span-1">
+                          <KickoffDateTimePicker
+                            label="Date et Heure du match"
                             value={editDateLocal}
-                            onChange={(e) => setEditDateLocal(e.target.value)}
-                            className="w-full min-h-[38px] text-xs bg-[#0e0e11] border border-[#313137] rounded-lg px-2.5 text-white font-mono"
+                            onChange={setEditDateLocal}
+                            theme="dark-inputs"
+                            compact={true}
                           />
                         </div>
                       </div>
@@ -1115,11 +1120,12 @@ export const AdminSuperBankerTab: React.FC<{ onChangeCount?: (activeCount: numbe
                           </span>
                         </label>
                         {editAutoStopBlink && (
-                          <input
-                            type="datetime-local"
+                          <KickoffDateTimePicker
                             value={editBlinkStopLocal}
-                            onChange={(e) => setEditBlinkStopLocal(e.target.value)}
-                            className="min-h-[34px] text-xs bg-[#151518] border border-[#313137] rounded-md px-2.5 text-white font-mono"
+                            onChange={setEditBlinkStopLocal}
+                            theme="dark-inputs"
+                            compact={true}
+                            showPresets={false}
                           />
                         )}
                       </div>

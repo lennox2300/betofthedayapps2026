@@ -347,6 +347,30 @@ function buildPublicTeasersPayload(
       createdAt: i.createdAt,
     }));
 
+  const settledBankerTeasers = bankers
+    .filter(
+      (i) =>
+        i.resultStatus === 'win' ||
+        i.resultStatus === 'loss' ||
+        i.resultStatus === 'void' ||
+        (i.resultStatus as string) === 'refund'
+    )
+    .map((i) => ({
+      kind: 'super_banker_settled',
+      id: i.id,
+      title: i.title,
+      sport: i.sport,
+      dateTime: i.dateTime,
+      imageUrl: i.imageUrl,
+      odds: i.odds,
+      stakeUnits: i.stakeUnits,
+      isVip: i.isVip,
+      isActive: false,
+      expiresAt: null,
+      resultStatus: i.resultStatus,
+      createdAt: i.createdAt,
+    }));
+
   const vipPickTeasers = picks
     .filter(
       (p) =>
@@ -367,7 +391,7 @@ function buildPublicTeasersPayload(
       selectionsCount: Array.isArray(p.selections) ? p.selections.length : 0,
     }));
 
-  return [...bankerTeasers, ...vipPickTeasers];
+  return [...bankerTeasers, ...settledBankerTeasers, ...vipPickTeasers];
 }
 
 function getTeasersSignature(entries: unknown): string {
@@ -377,6 +401,9 @@ function getTeasersSignature(entries: unknown): string {
       if (!e || !e.id) return '';
       if (e.kind === 'vip_pick') {
         return `vp:${e.id}:${e.agentId || ''}:${e.sport || ''}:${e.league || ''}:${e.pickType || ''}:${e.odds || ''}:${e.stakeUnits || ''}:${e.dateTime || ''}:${e.selectionsCount || 0}`;
+      }
+      if (e.kind === 'super_banker_settled') {
+        return `sbs:${e.id}:${e.resultStatus || ''}:${e.title || ''}:${e.sport || ''}:${e.odds || ''}:${e.stakeUnits || ''}:${e.isVip ? 1 : 0}:${e.dateTime || ''}:${typeof e.imageUrl === 'string' ? e.imageUrl.length : 0}`;
       }
       return `sb:${e.id}:${e.title || ''}:${e.sport || ''}:${e.odds || ''}:${e.stakeUnits || ''}:${e.isVip ? 1 : 0}:${e.dateTime || ''}:${e.expiresAt || ''}`;
     })
@@ -615,6 +642,24 @@ export async function syncAllFromSupabase(): Promise<boolean> {
                           odds: 1,
                         }))
                       : undefined,
+                });
+              }
+            } else if (t.kind === 'super_banker_settled') {
+              if (!existingBankerIds.has(t.id)) {
+                existingBankerIds.add(t.id);
+                syncedBankers.push({
+                  id: t.id,
+                  title: t.title || 'Super Banker',
+                  sport: t.sport || 'foot',
+                  dateTime: t.dateTime || new Date().toISOString(),
+                  imageUrl: t.imageUrl || '',
+                  odds: typeof t.odds === 'number' ? t.odds : undefined,
+                  stakeUnits: typeof t.stakeUnits === 'number' ? t.stakeUnits : undefined,
+                  isVip: t.isVip !== undefined ? Boolean(t.isVip) : true,
+                  isActive: false,
+                  expiresAt: null,
+                  resultStatus: (t.resultStatus || 'win') as any,
+                  createdAt: t.createdAt || t.dateTime || new Date().toISOString(),
                 });
               }
             } else if (!existingBankerIds.has(t.id)) {
@@ -1022,8 +1067,8 @@ export async function forcePushAllLocalToSupabase(): Promise<{ ok: boolean; mess
     .filter((b) => b.imageUrl && b.imageUrl !== '__LOCKED_VIP__')
     .map((b) => {
       const isSettled = b.resultStatus === 'win' || b.resultStatus === 'loss' || b.resultStatus === 'void';
-      if (!isSettled && (b.expiresAt !== null || b.resultStatus === 'archived')) {
-        return { ...b, isActive: true, resultStatus: 'live' as const, expiresAt: null };
+      if (!isSettled && b.resultStatus === 'archived') {
+        return { ...b, isActive: true, resultStatus: 'live' as const };
       }
       return b;
     });

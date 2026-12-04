@@ -25,7 +25,11 @@ import {
   loadSuperBankerArchives,
   normalizeSuperBankerSport,
 } from '../utils/superBankerArchive';
-import { formatEuroSigned } from '../utils/pickDisplay';
+import {
+  compareDateTimesAsc,
+  compareDateTimesDayDescTimeAsc,
+  formatEuroSigned,
+} from '../utils/pickDisplay';
 import { SuperBankerRecapCards } from './SuperBankerRecapCards';
 import { OutcomeStatusBadge } from './OutcomeStatusBadge';
 import { CoteLabelIcon, MiseLabelIcon } from './MiseCoteLabels';
@@ -134,15 +138,13 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
 
   const archives = useMemo(() => loadSuperBankerArchives(), [allBankers, nowMs]);
 
-  // All settled Super Banker items sorted newest first
+  // All settled Super Banker items sorted newest day first, chronological hour within each day
   const allSettledItems = useMemo(
     () =>
       allBankers
         .filter((it) => isSuperBankerSettled(it))
-        .sort(
-          (a, b) =>
-            new Date(b.dateTime || b.createdAt).getTime() -
-            new Date(a.dateTime || a.createdAt).getTime()
+        .sort((a, b) =>
+          compareDateTimesDayDescTimeAsc(a.dateTime, b.dateTime, a.createdAt, b.createdAt)
         ),
     [allBankers]
   );
@@ -301,15 +303,13 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
           !isSuperBankerSettled(item) &&
           Boolean(item.imageUrl && item.imageUrl.trim().length > 0)
       )
-      .sort(
-        (a, b) =>
-          new Date(b.dateTime || b.createdAt).getTime() -
-          new Date(a.dateTime || a.createdAt).getTime()
-      );
+      .slice();
     if (activeBanker && !actives.some((item) => item.id === activeBanker.id)) {
-      return [activeBanker, ...actives];
+      actives.push(activeBanker);
     }
-    return actives;
+    return actives.sort((a, b) =>
+      compareDateTimesAsc(a.dateTime, b.dateTime, a.createdAt, b.createdAt)
+    );
   }, [allBankers, activeBanker]);
 
   const activePeriodShortTag = bankrollPeriod === 'month' ? currentMonthShortUpper : 'GLOBAL';
@@ -343,7 +343,8 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
     const odds = getSuperBankerOdds(ticket);
     const stake = getSuperBankerStake(ticket);
     const profit = getSuperBankerProfit(ticket);
-    const isLockedTicket = Boolean(ticket.isVip && !isVipUser);
+    // Settled Super Banker tickets are visible to ALL visitors (even non-VIP)
+    const isLockedTicket = ticket.imageUrl === '__LOCKED_VIP__';
 
     return (
       <div
@@ -357,7 +358,7 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
         }`}
       >
         <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-          {/* Vignette capture (cliquable ou floutée VIP) */}
+          {/* Vignette capture (cliquable si réglé, sans bouton superposé en bas) */}
           <div className="relative w-full sm:w-[132px] min-h-[110px] sm:min-h-0 sm:h-[94px] rounded-lg bg-[#09090b] border border-[#27272c] overflow-hidden shrink-0 flex items-center justify-center">
             {ticket.imageUrl ? (
               <>
@@ -369,12 +370,15 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
                     alt={ticket.title || 'Ticket Super Banker'}
                     referrerPolicy="no-referrer"
                     draggable={false}
+                    onClick={!isLockedTicket ? () => setZoomImageUrl(ticket.imageUrl) : undefined}
                     className={`w-full h-auto max-h-[520px] sm:h-full object-contain transition ${
-                      isLockedTicket ? 'blur-[8px] scale-105 opacity-60 pointer-events-none' : ''
+                      isLockedTicket
+                        ? 'blur-[8px] scale-105 opacity-60 pointer-events-none'
+                        : 'cursor-zoom-in'
                     }`}
                   />
                 )}
-                {isLockedTicket ? (
+                {isLockedTicket && (
                   <button
                     type="button"
                     onClick={onOpenRegister}
@@ -384,14 +388,6 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
                     <span className="text-[10px] font-black text-[#fbbf24] uppercase">
                       VIP · Débloquer
                     </span>
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => setZoomImageUrl(ticket.imageUrl)}
-                    className="absolute bottom-1.5 right-1.5 px-2 py-0.5 rounded bg-black/85 hover:bg-black text-[10px] font-bold text-white inline-flex items-center gap-1 cursor-pointer border border-white/10"
-                  >
-                    <ZoomIn size={10} /> Voir
                   </button>
                 )}
               </>
@@ -415,6 +411,16 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
                   <VipBadgeIcon size="xs" borderless />
                 ) : (
                   <span className="text-[10.5px] font-black text-white uppercase">Public</span>
+                )}
+                {!isLockedTicket && ticket.imageUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setZoomImageUrl(ticket.imageUrl)}
+                    className="px-2 py-0.5 rounded-md bg-[#0e0e11] hover:bg-[#1d1d21] border border-[#313137] text-[10.5px] font-bold text-[#e2e8f0] hover:text-white inline-flex items-center gap-1 cursor-pointer transition"
+                  >
+                    <ZoomIn size={11} />
+                    <span>Agrandir</span>
+                  </button>
                 )}
               </div>
 
@@ -968,13 +974,25 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
                         <span>{formatParisDateTimeFull(ticket.dateTime)}</span>
                       </div>
 
-                      {ticket.isVip ? (
-                        <VipBadgeIcon size="sm" borderless />
-                      ) : (
-                        <span className="text-[11px] font-black uppercase tracking-wider text-white">
-                          Public
-                        </span>
-                      )}
+                      <div className="flex items-center gap-2 shrink-0">
+                        {!isLockedTicket && ticket.imageUrl && ticket.imageUrl !== '__LOCKED_VIP__' && (
+                          <button
+                            type="button"
+                            onClick={() => setZoomImageUrl(ticket.imageUrl)}
+                            className="min-h-[28px] px-2.5 py-1 rounded-lg bg-[#0e0e11] hover:bg-[#1d1d21] border border-[#313137] text-[#e2e8f0] hover:text-white text-[11px] font-bold inline-flex items-center gap-1 transition cursor-pointer"
+                          >
+                            <ZoomIn size={12} />
+                            <span>Agrandir</span>
+                          </button>
+                        )}
+                        {ticket.isVip ? (
+                          <VipBadgeIcon size="sm" borderless />
+                        ) : (
+                          <span className="text-[11px] font-black uppercase tracking-wider text-white">
+                            Public
+                          </span>
+                        )}
+                      </div>
                     </div>
 
                     {/* Bloc aligné exactement sur la largeur de la capture :
@@ -1018,21 +1036,13 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
                             alt={ticket.title || 'Capture Super Banker'}
                             referrerPolicy="no-referrer"
                             draggable={false}
+                            onClick={!isLockedTicket ? () => setZoomImageUrl(ticket.imageUrl) : undefined}
                             className={`w-full max-h-[640px] md:max-h-[480px] lg:max-h-[460px] object-contain mx-auto transition duration-200 ${
-                              isLockedTicket ? 'blur-[10px] scale-[1.03] select-none pointer-events-none opacity-65' : ''
+                              isLockedTicket
+                                ? 'blur-[10px] scale-[1.03] select-none pointer-events-none opacity-65'
+                                : 'cursor-zoom-in'
                             }`}
                           />
-                        )}
-
-                        {!isLockedTicket && ticket.imageUrl !== '__LOCKED_VIP__' && (
-                          <button
-                            type="button"
-                            onClick={() => setZoomImageUrl(ticket.imageUrl)}
-                            className="absolute bottom-3 right-3 min-h-[36px] px-3 rounded-lg bg-[#0e0e11]/90 hover:bg-[#1d1d21] border border-[#313137] text-white text-[12px] font-bold inline-flex items-center gap-1.5 transition cursor-pointer shadow-lg"
-                          >
-                            <ZoomIn size={14} />
-                            <span>Agrandir</span>
-                          </button>
                         )}
 
                         {isLockedTicket && (

@@ -1,4 +1,4 @@
-import { Pick, SportAgent, SportAgentId } from '../types';
+import { Pick, PickSelection, SportAgent, SportAgentId } from '../types';
 
 export type OutcomeCode = 'W' | 'L' | 'V' | 'P';
 export type RubriqueKey = 'PUBLIC' | 'VIP';
@@ -116,4 +116,112 @@ export function formatEuroPlain(val: number, decimals: number = 2): string {
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals,
   })} €`;
+}
+
+export function getLocalDateTimeString(input?: string | Date): string {
+  const d = input instanceof Date ? input : input ? new Date(input) : new Date();
+  const safe = isNaN(d.getTime()) ? new Date() : d;
+  const year = safe.getFullYear();
+  const month = String(safe.getMonth() + 1).padStart(2, '0');
+  const day = String(safe.getDate()).padStart(2, '0');
+  const hours = String(safe.getHours()).padStart(2, '0');
+  const minutes = String(safe.getMinutes()).padStart(2, '0');
+  return `${year}-${month}-${day}T${hours}:${minutes}`;
+}
+
+export function parseLocalDateTimeToIso(localVal?: string, fallbackIso?: string): string {
+  const raw = (localVal || '').trim();
+  const m = raw.match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?/);
+  if (m) {
+    const year = parseInt(m[1], 10);
+    const month = parseInt(m[2], 10) - 1;
+    const day = parseInt(m[3], 10);
+    const hour = parseInt(m[4], 10);
+    const minute = parseInt(m[5], 10);
+    const second = m[6] ? parseInt(m[6], 10) : 0;
+    const localDate = new Date(year, month, day, hour, minute, second, 0);
+    if (!isNaN(localDate.getTime())) {
+      return localDate.toISOString();
+    }
+  }
+  if (raw) {
+    const parsed = new Date(raw);
+    if (!isNaN(parsed.getTime())) return parsed.toISOString();
+  }
+  if (fallbackIso) {
+    const fb = new Date(fallbackIso);
+    if (!isNaN(fb.getTime())) return fb.toISOString();
+  }
+  return new Date().toISOString();
+}
+
+export function getPickTimestamp(dateTime?: string, fallback?: string): number {
+  const raw = dateTime || fallback;
+  if (!raw) return 0;
+  const ms = new Date(raw).getTime();
+  return isNaN(ms) ? 0 : ms;
+}
+
+export function getPickLocalDayKey(dateTime?: string, fallback?: string): string {
+  const raw = dateTime || fallback;
+  if (!raw) return '';
+  const d = new Date(raw);
+  if (isNaN(d.getTime())) return raw.slice(0, 10);
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+/** Chronological ASC: earliest kickoff first (e.g. 18:00 before 20:00 before 21:00) */
+export function compareDateTimesAsc(
+  aIso?: string,
+  bIso?: string,
+  aFallback?: string,
+  bFallback?: string
+): number {
+  return getPickTimestamp(aIso, aFallback) - getPickTimestamp(bIso, bFallback);
+}
+
+/** Multi-day history ordering: latest day first, and within each day chronological hour ASC (18:00 before 20:00) */
+export function compareDateTimesDayDescTimeAsc(
+  aIso?: string,
+  bIso?: string,
+  aFallback?: string,
+  bFallback?: string
+): number {
+  const dayA = getPickLocalDayKey(aIso, aFallback);
+  const dayB = getPickLocalDayKey(bIso, bFallback);
+  if (dayA !== dayB) {
+    return dayB.localeCompare(dayA);
+  }
+  return getPickTimestamp(aIso, aFallback) - getPickTimestamp(bIso, bFallback);
+}
+
+export function comparePicksChronologicalAsc(
+  a: { dateTime?: string },
+  b: { dateTime?: string }
+): number {
+  return compareDateTimesAsc(a.dateTime, b.dateTime);
+}
+
+export function comparePicksDayDescTimeAsc(
+  a: { dateTime?: string },
+  b: { dateTime?: string }
+): number {
+  return compareDateTimesDayDescTimeAsc(a.dateTime, b.dateTime);
+}
+
+export function sortPickSelectionsChronological(
+  selections?: PickSelection[]
+): PickSelection[] {
+  if (!Array.isArray(selections) || selections.length === 0) return [];
+  return [...selections].sort((a, b) => {
+    const tsA = getPickTimestamp(a.dateTime);
+    const tsB = getPickTimestamp(b.dateTime);
+    if (tsA === 0 && tsB === 0) return 0;
+    if (tsA === 0) return 1;
+    if (tsB === 0) return -1;
+    return tsA - tsB;
+  });
 }

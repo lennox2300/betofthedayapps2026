@@ -354,7 +354,11 @@ DROP POLICY IF EXISTS "super_bankers_admin_write" ON public.super_bankers;
 
 CREATE POLICY "super_bankers_read_vip_or_won" ON public.super_bankers
   FOR SELECT
-  USING (result_status = 'win' OR public.is_active_vip());
+  USING (
+    result_status IN ('win', 'loss', 'void', 'refund')
+    OR COALESCE(is_vip, TRUE) = FALSE
+    OR public.is_active_vip()
+  );
 
 CREATE POLICY "super_bankers_admin_write" ON public.super_bankers
   FOR ALL TO authenticated

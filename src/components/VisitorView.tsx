@@ -23,6 +23,7 @@ import { PcHeaderNavLabel } from './PcHeaderNavLabel';
 import { VipBadgeIcon } from './VipBadgeIcon';
 import {
   RubriqueKey,
+  comparePicksChronologicalAsc,
   isPickWon as isWonUtil,
   isPickLost as isLostUtil,
   isPickSettled as isSettledUtil,
@@ -474,17 +475,20 @@ export default function VisitorView({
     return { PUBLIC: pub, VIP: vip };
   }, [standardPicks, currentDay.isoDate]);
 
-  // Real tickets for the currently selected day, space and sport
+  // Real tickets for the currently selected day, space and sport (strictly chronological by kickoff hour)
   const dayTickets = useMemo(() => {
-    return standardPicks.filter((p) => {
-      const pDate = getPickDateStr(p);
-      if (pDate !== currentDay.isoDate) return false;
-      if (!matchRubrique(p, rubrique)) return false;
-      const pSport = classifyPickSport(p);
-      if (rubrique === 'PUBLIC' && pSport === 'Multisport') return false;
-      if (sport !== 'All' && pSport !== sport) return false;
-      return true;
-    });
+    return standardPicks
+      .filter((p) => {
+        const pDate = getPickDateStr(p);
+        if (pDate !== currentDay.isoDate) return false;
+        if (!matchRubrique(p, rubrique)) return false;
+        const pSport = classifyPickSport(p);
+        if (rubrique === 'PUBLIC' && pSport === 'Multisport') return false;
+        if (sport !== 'All' && pSport !== sport) return false;
+        return true;
+      })
+      .slice()
+      .sort(comparePicksChronologicalAsc);
   }, [standardPicks, currentDay, rubrique, sport]);
 
   // Picks filtered by active sport (for HistoryPage)
