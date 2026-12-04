@@ -65,6 +65,7 @@ export const AdminSuperBankerTab: React.FC<{ onChangeCount?: (activeCount: numbe
   const [autoStopBlink, setAutoStopBlink] = useState<boolean>(true);
   const [blinkStopLocal, setBlinkStopLocal] = useState<string>(() => getLocalDateTimeValue());
   const [blinkStopManuallyEdited, setBlinkStopManuallyEdited] = useState<boolean>(false);
+  const [showCustomBlinkStop, setShowCustomBlinkStop] = useState<boolean>(false);
   const [sport, setSport] = useState<SuperBankerSport>('foot');
   const [oddsInput, setOddsInput] = useState<string>('1.85');
   const [stakeInput, setStakeInput] = useState<string>('100');
@@ -81,6 +82,8 @@ export const AdminSuperBankerTab: React.FC<{ onChangeCount?: (activeCount: numbe
   const [editDateLocal, setEditDateLocal] = useState<string>('');
   const [editAutoStopBlink, setEditAutoStopBlink] = useState<boolean>(true);
   const [editBlinkStopLocal, setEditBlinkStopLocal] = useState<string>('');
+  const [editBlinkManuallyEdited, setEditBlinkManuallyEdited] = useState<boolean>(false);
+  const [editShowCustomBlinkStop, setEditShowCustomBlinkStop] = useState<boolean>(false);
   const [editOdds, setEditOdds] = useState<string>('');
   const [editStake, setEditStake] = useState<string>('');
   const [editIsVip, setEditIsVip] = useState<boolean>(true);
@@ -238,6 +241,7 @@ export const AdminSuperBankerTab: React.FC<{ onChangeCount?: (activeCount: numbe
     setDateTimeLocal(resetNow);
     setBlinkStopLocal(resetNow);
     setBlinkStopManuallyEdited(false);
+    setShowCustomBlinkStop(false);
     setFeedback({
       type: 'ok',
       text: resolvedExpiresAt
@@ -306,11 +310,17 @@ export const AdminSuperBankerTab: React.FC<{ onChangeCount?: (activeCount: numbe
     setEditDateLocal(baseLocal);
     if (item.expiresAt) {
       const stopDate = new Date(item.expiresAt);
+      const stopLocal = isNaN(stopDate.getTime()) ? baseLocal : getLocalDateTimeValue(stopDate);
+      const isDifferent = stopLocal !== baseLocal;
       setEditAutoStopBlink(true);
-      setEditBlinkStopLocal(isNaN(stopDate.getTime()) ? baseLocal : getLocalDateTimeValue(stopDate));
+      setEditBlinkStopLocal(stopLocal);
+      setEditBlinkManuallyEdited(isDifferent);
+      setEditShowCustomBlinkStop(isDifferent);
     } else {
       setEditAutoStopBlink(false);
       setEditBlinkStopLocal(baseLocal);
+      setEditBlinkManuallyEdited(false);
+      setEditShowCustomBlinkStop(false);
     }
     setEditOdds(item.odds ? String(item.odds) : '1.85');
     setEditStake(item.stakeUnits ? String(item.stakeUnits) : '100');
@@ -576,7 +586,7 @@ export const AdminSuperBankerTab: React.FC<{ onChangeCount?: (activeCount: numbe
           </div>
 
           {/* Arrêt auto clignotement à l'heure du début */}
-          <div className="rounded-lg bg-[#0e0e11] border border-[#313137] px-3 py-2 space-y-1.5">
+          <div className="rounded-lg bg-[#0e0e11] border border-[#313137] px-3 py-2.5 flex flex-col justify-center space-y-1.5">
             <label className="flex items-center gap-2 cursor-pointer select-none">
               <input
                 type="checkbox"
@@ -590,22 +600,33 @@ export const AdminSuperBankerTab: React.FC<{ onChangeCount?: (activeCount: numbe
             </label>
             {autoStopBlink ? (
               <>
-                <KickoffDateTimePicker
-                  value={blinkStopLocal}
-                  onChange={(val) => {
-                    setBlinkStopLocal(val);
-                    setBlinkStopManuallyEdited(true);
-                  }}
-                  theme="dark-inputs"
-                  compact={true}
-                  showPresets={false}
-                />
-                <p className="text-[10px] text-[#9aa7bd] leading-snug">
-                  {blinkStopLocal &&
-                  new Date(parseLocalDateTimeToIso(blinkStopLocal)).getTime() > nowMs + 60_000
-                    ? `⏱️ Clignote jusqu’à ${formatParisDateTimeFull(parseLocalDateTimeToIso(blinkStopLocal))} (ticket reste visible ensuite)`
-                    : 'Heure actuelle/passée → clignotement continu jusqu’à résultat'}
-                </p>
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  <p className="text-[10.5px] text-[#cbd5e1] leading-snug">
+                    {blinkStopLocal &&
+                    new Date(parseLocalDateTimeToIso(blinkStopLocal)).getTime() > nowMs + 60_000
+                      ? `⏱️ Arrêt auto à ${formatParisDateTimeFull(parseLocalDateTimeToIso(blinkStopLocal))}`
+                      : 'Heure actuelle/passée → clignotement continu'}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setShowCustomBlinkStop((v) => !v)}
+                    className="text-[10px] font-bold text-[#fbbf24] hover:underline cursor-pointer"
+                  >
+                    {showCustomBlinkStop ? 'Masquer' : 'Autre heure ?'}
+                  </button>
+                </div>
+                {showCustomBlinkStop && (
+                  <KickoffDateTimePicker
+                    value={blinkStopLocal}
+                    onChange={(val) => {
+                      setBlinkStopLocal(val);
+                      setBlinkStopManuallyEdited(true);
+                    }}
+                    theme="dark-inputs"
+                    compact={true}
+                    showPresets={false}
+                  />
+                )}
               </>
             ) : (
               <p className="text-[11px] font-bold text-[#34d399]">
@@ -1100,29 +1121,48 @@ export const AdminSuperBankerTab: React.FC<{ onChangeCount?: (activeCount: numbe
                           <KickoffDateTimePicker
                             label="Date et Heure du match"
                             value={editDateLocal}
-                            onChange={setEditDateLocal}
+                            onChange={(val) => {
+                              setEditDateLocal(val);
+                              if (!editBlinkManuallyEdited) {
+                                setEditBlinkStopLocal(val);
+                              }
+                            }}
                             theme="dark-inputs"
                             compact={true}
                           />
                         </div>
                       </div>
 
-                      <div className="rounded-lg bg-[#0e0e11] border border-[#313137] p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                        <label className="flex items-center gap-2 cursor-pointer select-none">
-                          <input
-                            type="checkbox"
-                            checked={editAutoStopBlink}
-                            onChange={(e) => setEditAutoStopBlink(e.target.checked)}
-                            className="accent-[#fbbf24] w-3.5 h-3.5 cursor-pointer"
-                          />
-                          <span className="text-[11px] font-bold text-[#fbbf24] uppercase">
-                            Arrêt auto du clignotement à l’heure du match
-                          </span>
-                        </label>
-                        {editAutoStopBlink && (
+                      <div className="rounded-lg bg-[#0e0e11] border border-[#313137] p-3 flex flex-col gap-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <label className="flex items-center gap-2 cursor-pointer select-none">
+                            <input
+                              type="checkbox"
+                              checked={editAutoStopBlink}
+                              onChange={(e) => setEditAutoStopBlink(e.target.checked)}
+                              className="accent-[#fbbf24] w-3.5 h-3.5 cursor-pointer"
+                            />
+                            <span className="text-[11px] font-bold text-[#fbbf24] uppercase">
+                              Arrêt auto du clignotement à l’heure du match
+                            </span>
+                          </label>
+                          {editAutoStopBlink && (
+                            <button
+                              type="button"
+                              onClick={() => setEditShowCustomBlinkStop((v) => !v)}
+                              className="text-[10.5px] font-bold text-[#fbbf24] hover:underline cursor-pointer"
+                            >
+                              {editShowCustomBlinkStop ? 'Masquer' : 'Autre heure ?'}
+                            </button>
+                          )}
+                        </div>
+                        {editAutoStopBlink && editShowCustomBlinkStop && (
                           <KickoffDateTimePicker
                             value={editBlinkStopLocal}
-                            onChange={setEditBlinkStopLocal}
+                            onChange={(val) => {
+                              setEditBlinkStopLocal(val);
+                              setEditBlinkManuallyEdited(true);
+                            }}
                             theme="dark-inputs"
                             compact={true}
                             showPresets={false}

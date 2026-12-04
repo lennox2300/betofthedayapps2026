@@ -58,6 +58,7 @@ export interface SiteBrandingConfig {
     registerInfoBody: string;
     registerSubmitLabel: string;
     registerLegalNote: string;
+    superBankerIdleBadge: string;
     superBankerIdleHeading: string;
     superBankerIdleDescription: string;
     superBankerLiveSubtitle: string;
@@ -170,6 +171,7 @@ export const DEFAULT_SITE_CONFIG: SiteBrandingConfig = {
     registerSubmitLabel: 'Créer mon compte Gratuit',
     registerLegalNote:
       "En vous inscrivant, vous confirmez être majeur (18+) et acceptez d'être recontacté pour d'éventuels renouvellements de période VIP.",
+    superBankerIdleBadge: 'Super Banker · En attente',
     superBankerIdleHeading: 'Analyse en cours',
     superBankerIdleDescription:
       "Le Super Banker est une alerte sporadique déclenchée uniquement lorsqu’une vraie opportunité de dernière minute se présente (30 min à 1 h avant le coup d’envoi : compo officielle, absence clé ou chute anormale de cote). Dès qu’un vrai ticket est joué et capturé par notre équipe, le bouton Ticket VIP se met à clignoter et la capture remplace cet écran instantanément.",

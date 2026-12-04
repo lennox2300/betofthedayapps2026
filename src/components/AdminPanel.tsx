@@ -67,6 +67,12 @@ function formatToLocalDateTimeString(utcDateString: string | Date | undefined): 
   return getLocalDateTimeString(utcDateString);
 }
 
+function getDefaultKickoffDateTimeString(): string {
+  const localNow = getLocalDateTimeString(new Date());
+  const datePart = localNow.slice(0, 10);
+  return `${datePart}T20:00`;
+}
+
 const QUICK_BET_PRESET_ROWS: Array<{
   id: string;
   colsClass: string;
@@ -390,7 +396,7 @@ export default function AdminPanel({ sessionUser, onLogout, onSelectPage }: Admi
   const [newPickOdds, setNewPickOdds] = useState('1.85');
   const [newPickStake, setNewPickStake] = useState('50'); // standard euros mise stake now
   const [newPickAnalysis, setNewPickAnalysis] = useState('');
-  const [newPickDateTime, setNewPickDateTime] = useState(() => formatToLocalDateTimeString(new Date()));
+  const [newPickDateTime, setNewPickDateTime] = useState(() => getDefaultKickoffDateTimeString());
   const [newPickIsPublic, setNewPickIsPublic] = useState(true);
   const [newPickSport, setNewPickSport] = useState<string>('foot');
   const [newPickType, setNewPickType] = useState<'simple' | 'combiné'>('simple');
@@ -399,6 +405,26 @@ export default function AdminPanel({ sessionUser, onLogout, onSelectPage }: Admi
   const [settlingScores, setSettlingScores] = useState<Record<string, string>>({});
 
   const openEditPickModal = (pick: Pick) => {
+    if (pick.pickType === 'combiné' && Array.isArray(pick.selections) && pick.selections.length > 0) {
+      const normalizedSelections = sortPickSelectionsChronological(
+        pick.selections.map((sel) => ({
+          ...sel,
+          dateTime: sel.dateTime || pick.dateTime,
+        }))
+      );
+      const timestamps = normalizedSelections
+        .map((s) => (s.dateTime ? new Date(s.dateTime).getTime() : NaN))
+        .filter((t) => !isNaN(t));
+      const earliestIso =
+        timestamps.length > 0 ? new Date(Math.min(...timestamps)).toISOString() : pick.dateTime;
+      setEditingPick({
+        ...pick,
+        dateTime: earliestIso,
+        selections: normalizedSelections,
+      });
+      setEditPickDateTimeLocal(getLocalDateTimeString(earliestIso));
+      return;
+    }
     setEditingPick(pick);
     setEditPickDateTimeLocal(getLocalDateTimeString(pick.dateTime));
   };
@@ -413,7 +439,7 @@ export default function AdminPanel({ sessionUser, onLogout, onSelectPage }: Admi
   const [subSport, setSubSport] = useState<string>('foot');
   const [subBetType, setSubBetType] = useState('');
   const [subOdds, setSubOdds] = useState('1.50');
-  const [subDateTime, setSubDateTime] = useState(() => formatToLocalDateTimeString(new Date()));
+  const [subDateTime, setSubDateTime] = useState(() => getDefaultKickoffDateTimeString());
   const [formError, setFormError] = useState<string | null>(null);
   const [formSuccess, setFormSuccess] = useState<string | null>(null);
   const [picksViewMode, setPicksViewMode] = useState<'form' | 'list'>('form');
@@ -1013,11 +1039,24 @@ const autoAbbreviateTeam = (name: string): string => {
     e.preventDefault();
     if (!editingPick) return;
 
-    const nextDateTimeIso = parseLocalDateTimeToIso(editPickDateTimeLocal, editingPick.dateTime);
-    const nextSelections =
-      editingPick.pickType === 'combiné' && Array.isArray(editingPick.selections)
-        ? sortPickSelectionsChronological(editingPick.selections)
-        : editingPick.selections;
+    const hasSelections =
+      editingPick.pickType === 'combiné' &&
+      Array.isArray(editingPick.selections) &&
+      editingPick.selections.length > 0;
+
+    const nextSelections = hasSelections
+      ? sortPickSelectionsChronological(editingPick.selections!)
+      : editingPick.selections;
+
+    let nextDateTimeIso = parseLocalDateTimeToIso(editPickDateTimeLocal, editingPick.dateTime);
+    if (hasSelections && nextSelections) {
+      const timestamps = nextSelections
+        .map((s) => (s.dateTime ? new Date(s.dateTime).getTime() : NaN))
+        .filter((t) => !isNaN(t));
+      if (timestamps.length > 0) {
+        nextDateTimeIso = new Date(Math.min(...timestamps)).toISOString();
+      }
+    }
 
     dbStore.savePick({
       ...editingPick,
@@ -2607,14 +2646,13 @@ const autoAbbreviateTeam = (name: string): string => {
                             setNewPickMatch(`Combiné : ${namesStr}`);
                             setNewPickBetType(`${updated.length} matches combinés`);
                             
-                            // Reset sub fields
+                            // Reset sub fields (keep chosen kickoff date/time so Match 2 doesn't revert to current generation minute)
                             setSubMatch('');
                             setSubTeam1('');
                             setSubTeam2('');
                             setSubLeague('');
                             setSubBetType('');
                             setSubOdds('1.50');
-                            setSubDateTime(formatToLocalDateTimeString(new Date()));
                             setSelectedChampionshipSub('');
                             setTeam1DropdownSub('');
                             setTeam2DropdownSub('');
@@ -3092,15 +3130,32 @@ const autoAbbreviateTeam = (name: string): string => {
                               <span className="bg-[#0e0e11] border border-[#313137] rounded-[8px] px-2.5 py-0.5 text-[13px] font-mono text-[#f7c600]">
                                 {pick.sport === 'foot' ? '⚽️' : pick.sport === 'basket' ? '🏀' : pick.sport === 'tennis' ? '🎾' : pick.sport === 'hockey' ? '🏒' : '🥊'}
                               </span>
-                              <span className="text-[13px] text-[#c3ccdb] font-mono tabular-nums">
-                                {new Date(pick.dateTime).toLocaleDateString('fr-FR')} · 🕒{' '}
-                                <strong className="text-[#f7c600]">
-                                  {new Date(pick.dateTime).toLocaleTimeString('fr-FR', {
-                                    hour: '2-digit',
-                                    minute: '2-digit',
-                                  })}
-                                </strong>
-                              </span>
+                              {!isTipster ? (
+                                <button
+                                  type="button"
+                                  onClick={() => openEditPickModal(pick)}
+                                  title="Cliquer pour modifier l'heure de ce pari"
+                                  className="text-[13px] text-[#c3ccdb] hover:text-white font-mono tabular-nums px-2 py-0.5 rounded-md bg-[#0e0e11] border border-[#313137] hover:border-[#f7c600] transition cursor-pointer"
+                                >
+                                  {new Date(pick.dateTime).toLocaleDateString('fr-FR')} · 🕒{' '}
+                                  <strong className="text-[#f7c600]">
+                                    {new Date(pick.dateTime).toLocaleTimeString('fr-FR', {
+                                      hour: '2-digit',
+                                      minute: '2-digit',
+                                    })}
+                                  </strong>
+                                </button>
+                              ) : (
+                                <span className="text-[13px] text-[#c3ccdb] font-mono tabular-nums">
+                                  {new Date(pick.dateTime).toLocaleDateString('fr-FR')} · 🕒{' '}
+                                  <strong className="text-[#f7c600]">
+                                    {new Date(pick.dateTime).toLocaleTimeString('fr-FR', {
+                                      hour: '2-digit',
+                                      minute: '2-digit',
+                                    })}
+                                  </strong>
+                                </span>
+                              )}
                               <span className={`text-[12px] font-mono px-2.5 py-0.5 rounded-full border uppercase tracking-wider font-bold ${
                                 pick.pickType === 'combiné'
                                   ? 'bg-[#c084fc1a] text-[#d8b4fe] border-[#c084fc66]'
@@ -5164,58 +5219,67 @@ const autoAbbreviateTeam = (name: string): string => {
                 </div>
               </div>
 
-              {/* DateTime */}
-              <KickoffDateTimePicker
-                id="edit-pick-datetime"
-                label="Date & Heure du coup d'envoi (match) :"
-                value={editPickDateTimeLocal}
-                onChange={setEditPickDateTimeLocal}
-                theme="light-inputs"
-              />
-
-              {/* Per-selection kickoff time editing for combinés */}
+              {/* DateTime: show per-match hours ONLY on combinés (each match already carries its own hour), or single picker on simple */}
               {editingPick.pickType === 'combiné' &&
-                Array.isArray(editingPick.selections) &&
-                editingPick.selections.length > 0 && (
-                  <div className="rounded-[10px] bg-[#0e0e11] border border-[#313137] p-3 space-y-2.5">
+              Array.isArray(editingPick.selections) &&
+              editingPick.selections.length > 0 ? (
+                <div className="rounded-[10px] bg-[#0e0e11] border border-[#313137] p-3 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="text-[12px] font-mono font-bold uppercase text-[#fbbf24]">
                       Heures des matchs du combiné :
                     </p>
-                    {editingPick.selections.map((sel, selIdx) => (
-                      <div key={selIdx} className="space-y-1.5 border-t border-[#27272c] pt-2 first:border-t-0 first:pt-0">
-                        <p className="text-[12px] font-bold text-white truncate">
-                          Match {selIdx + 1} · {sel.matchName}
-                        </p>
-                        <KickoffDateTimePicker
-                          value={getLocalDateTimeString(sel.dateTime || editingPick.dateTime)}
-                          onChange={(nextSelLocal) => {
-                            const nextSelIso = parseLocalDateTimeToIso(
-                              nextSelLocal,
-                              sel.dateTime || editingPick.dateTime
-                            );
-                            const nextSelections = [...(editingPick.selections || [])];
-                            nextSelections[selIdx] = { ...sel, dateTime: nextSelIso };
-                            const timestamps = nextSelections
-                              .map((s) => (s.dateTime ? new Date(s.dateTime).getTime() : NaN))
-                              .filter((t) => !isNaN(t));
-                            if (timestamps.length > 0) {
-                              setEditPickDateTimeLocal(
-                                getLocalDateTimeString(new Date(Math.min(...timestamps)))
-                              );
-                            }
-                            setEditingPick({
-                              ...editingPick,
-                              selections: nextSelections,
-                            });
-                          }}
-                          theme="dark-inputs"
-                          compact={true}
-                          showPresets={false}
-                        />
-                      </div>
-                    ))}
+                    <span className="text-[11px] font-mono text-[#9aa7bd]">
+                      Ticket classé sur :{' '}
+                      <strong className="text-white">
+                        {editPickDateTimeLocal
+                          ? editPickDateTimeLocal.replace('T', ' · ')
+                          : '--:--'}
+                      </strong>
+                    </span>
                   </div>
-                )}
+                  {editingPick.selections.map((sel, selIdx) => (
+                    <div key={selIdx} className="space-y-1.5 border-t border-[#27272c] pt-2 first:border-t-0 first:pt-0">
+                      <p className="text-[12px] font-bold text-white truncate">
+                        Match {selIdx + 1} · {sel.matchName}
+                      </p>
+                      <KickoffDateTimePicker
+                        value={getLocalDateTimeString(sel.dateTime || editingPick.dateTime)}
+                        onChange={(nextSelLocal) => {
+                          const nextSelIso = parseLocalDateTimeToIso(
+                            nextSelLocal,
+                            sel.dateTime || editingPick.dateTime
+                          );
+                          const nextSelections = [...(editingPick.selections || [])];
+                          nextSelections[selIdx] = { ...sel, dateTime: nextSelIso };
+                          const timestamps = nextSelections
+                            .map((s) => (s.dateTime ? new Date(s.dateTime).getTime() : NaN))
+                            .filter((t) => !isNaN(t));
+                          if (timestamps.length > 0) {
+                            setEditPickDateTimeLocal(
+                              getLocalDateTimeString(new Date(Math.min(...timestamps)))
+                            );
+                          }
+                          setEditingPick({
+                            ...editingPick,
+                            selections: nextSelections,
+                          });
+                        }}
+                        theme="dark-inputs"
+                        compact={true}
+                        showPresets={false}
+                      />
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <KickoffDateTimePicker
+                  id="edit-pick-datetime"
+                  label="Date & Heure du coup d'envoi (match) :"
+                  value={editPickDateTimeLocal}
+                  onChange={setEditPickDateTimeLocal}
+                  theme="light-inputs"
+                />
+              )}
 
               {/* Analysis */}
               <div>

@@ -1093,7 +1093,7 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
         <section className="rounded-2xl bg-[#151518] border border-[#27272c] p-4 sm:p-5 space-y-2.5">
           <div className="flex flex-wrap items-center gap-2 text-[12px] text-[#cbd5e1] tabular-nums">
             <span className="text-[#fbbf24] font-black uppercase tracking-wider">
-              Super Banker · En attente
+              {siteConfig.texts.superBankerIdleBadge || 'Super Banker · En attente'}
             </span>
             <span aria-hidden="true" className="text-[#52525b]">·</span>
             <span className="capitalize">

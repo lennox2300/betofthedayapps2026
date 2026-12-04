@@ -550,10 +550,90 @@ export const SiteIdentityPanel: React.FC<SiteIdentityPanelProps> = ({ onOpenPage
           </button>
         </div>
 
+        {/* Bloc directement visible : Super Banker en attente (« Analyse en cours ») */}
+        <div className="bg-[#0e0e11] border border-[#fbbf24]/35 rounded-xl p-3.5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-[11px] font-extrabold text-[#fbbf24] uppercase tracking-wider">
+              Super Banker — Écran d’attente (« Analyse en cours » quand aucun ticket n’est posté)
+            </p>
+            <button
+              type="button"
+              onClick={() =>
+                setConfig({
+                  ...config,
+                  texts: {
+                    ...config.texts,
+                    superBankerIdleBadge: DEFAULT_SITE_CONFIG.texts.superBankerIdleBadge,
+                    superBankerIdleHeading: DEFAULT_SITE_CONFIG.texts.superBankerIdleHeading,
+                    superBankerIdleDescription: DEFAULT_SITE_CONFIG.texts.superBankerIdleDescription,
+                  },
+                })
+              }
+              className="text-[11px] font-bold text-[#9aa7bd] hover:text-white inline-flex items-center gap-1 cursor-pointer"
+            >
+              <RotateCcw size={12} />
+              <span>Texte par défaut</span>
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div className="bg-[#151518] border border-[#27272c] rounded-lg p-2.5 space-y-1.5">
+              <label className="block text-[10px] font-bold text-[#9aa7bd] uppercase tracking-wider">
+                Mention au-dessus du titre (ex : Super Banker · En attente)
+              </label>
+              <input
+                type="text"
+                value={config.texts.superBankerIdleBadge}
+                onChange={(e) =>
+                  setConfig({
+                    ...config,
+                    texts: { ...config.texts, superBankerIdleBadge: e.target.value },
+                  })
+                }
+                className="w-full min-h-[38px] px-3 rounded-lg bg-[#0e0e11] border border-[#313137] text-[12px] font-bold text-white focus:outline-none focus:border-[#ffcc4d]"
+              />
+            </div>
+
+            <div className="bg-[#151518] border border-[#27272c] rounded-lg p-2.5 space-y-1.5">
+              <label className="block text-[10px] font-bold text-[#9aa7bd] uppercase tracking-wider">
+                Titre principal en attente (ex : Analyse en cours)
+              </label>
+              <input
+                type="text"
+                value={config.texts.superBankerIdleHeading}
+                onChange={(e) =>
+                  setConfig({
+                    ...config,
+                    texts: { ...config.texts, superBankerIdleHeading: e.target.value },
+                  })
+                }
+                className="w-full min-h-[38px] px-3 rounded-lg bg-[#0e0e11] border border-[#313137] text-[12px] font-bold text-white focus:outline-none focus:border-[#ffcc4d]"
+              />
+            </div>
+          </div>
+
+          <div className="bg-[#151518] border border-[#27272c] rounded-lg p-2.5 space-y-1.5">
+            <label className="block text-[10px] font-bold text-[#9aa7bd] uppercase tracking-wider">
+              Texte d’attente du ticket Super Banker (« Le Super Banker est une alerte… »)
+            </label>
+            <textarea
+              rows={4}
+              value={config.texts.superBankerIdleDescription}
+              onChange={(e) =>
+                setConfig({
+                  ...config,
+                  texts: { ...config.texts, superBankerIdleDescription: e.target.value },
+                })
+              }
+              className="w-full p-3 rounded-lg bg-[#0e0e11] border border-[#313137] text-[12px] text-white leading-relaxed focus:outline-none focus:border-[#ffcc4d]"
+            />
+          </div>
+        </div>
+
         <div className="flex flex-wrap gap-2 border-b border-[#27272c] pb-2">
           {[
             { id: 'authVip' as const, label: 'Connexion & Devenir VIP (Rejoindre)' },
-            { id: 'superBanker' as const, label: 'Page Super Banker' },
+            { id: 'superBanker' as const, label: 'Super Banker verrouillé (VIP)' },
             { id: 'locked' as const, label: 'Contenus verrouillés (VIP)' },
           ].map((tab) => (
             <button
@@ -674,40 +754,6 @@ export const SiteIdentityPanel: React.FC<SiteIdentityPanelProps> = ({ onOpenPage
 
         {activeTextTab === 'superBanker' && (
           <div className="space-y-3">
-            <div className="bg-[#0e0e11] border border-[#27272c] rounded-xl p-3 space-y-1.5">
-              <label className="block text-[10px] font-bold text-[#9aa7bd] uppercase tracking-wider">
-                Titre principal quand aucun Super Banker n’est en ligne
-              </label>
-              <input
-                type="text"
-                value={config.texts.superBankerIdleHeading}
-                onChange={(e) =>
-                  setConfig({
-                    ...config,
-                    texts: { ...config.texts, superBankerIdleHeading: e.target.value },
-                  })
-                }
-                className="w-full min-h-[38px] px-3 rounded-lg bg-[#151518] border border-[#313137] text-[12px] text-white focus:outline-none focus:border-[#ffcc4d]"
-              />
-            </div>
-
-            <div className="bg-[#0e0e11] border border-[#27272c] rounded-xl p-3 space-y-1.5">
-              <label className="block text-[10px] font-bold text-[#9aa7bd] uppercase tracking-wider">
-                Texte de présentation « Le Super Banker est une alerte… »
-              </label>
-              <textarea
-                rows={4}
-                value={config.texts.superBankerIdleDescription}
-                onChange={(e) =>
-                  setConfig({
-                    ...config,
-                    texts: { ...config.texts, superBankerIdleDescription: e.target.value },
-                  })
-                }
-                className="w-full p-3 rounded-lg bg-[#151518] border border-[#313137] text-[12px] text-white leading-relaxed focus:outline-none focus:border-[#ffcc4d]"
-              />
-            </div>
-
             <div className="bg-[#0e0e11] border border-[#27272c] rounded-xl p-3 space-y-1.5">
               <label className="block text-[10px] font-bold text-[#9aa7bd] uppercase tracking-wider">
                 Titre quand le Super Banker est verrouillé (VIP)

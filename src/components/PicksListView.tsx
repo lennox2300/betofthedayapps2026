@@ -891,8 +891,13 @@ export const PicksListView: React.FC<PicksListViewProps> = ({
                                     key={`${p.id}-sel-${sIdx}`}
                                     className="rounded-[9px] bg-[#070709] border border-[#1d1d21] px-3.5 py-2 grid grid-cols-[70px_136px_114px_minmax(272px,1fr)_52px_58px_86px_44px_86px] xl:grid-cols-[78px_148px_128px_minmax(340px,1fr)_58px_68px_98px_46px_98px] items-start gap-x-2 xl:gap-x-3"
                                   >
-                                    <div className="min-h-[26px] flex items-center mono text-[10px] text-[#7f8ca3]">
-                                      Match {sIdx + 1}
+                                    <div className="min-h-[26px] flex flex-col justify-center leading-tight mono text-[10px] text-[#7f8ca3]">
+                                      <span>Match {sIdx + 1}</span>
+                                      {sel.dateTime && (
+                                        <span className="text-[9.5px] text-[#9aa7bd]">
+                                          {formatPickDateParts(sel.dateTime).timeStr}
+                                        </span>
+                                      )}
                                     </div>
                                     <div className="min-w-0 min-h-[26px] flex items-center">
                                       {sel.league ? (
@@ -1125,18 +1130,26 @@ export const PicksListView: React.FC<PicksListViewProps> = ({
                                     {isComboOpen ? '▴' : '▾'}
                                   </button>
                                 </div>
-                                {splitBetLines(p.betType).length > 0 && (
-                                  <div className="flex flex-col items-center gap-[4px] w-full">
-                                    {splitBetLines(p.betType).map((line, lIdx) => (
-                                      <span
-                                        key={lIdx}
-                                        className="inline-flex items-center justify-center max-w-full text-center leading-snug px-[11px] py-[4px] rounded-[6px] bg-[#070709] border border-[#1d1d21] border-t-[#070709] border-b-[#313137]/70 shadow-[inset_0_2px_4px_rgba(0,0,0,0.68),0_1px_0_rgba(255,255,255,0.03)] text-[11.5px] font-bold text-[#cbd5e1]"
-                                      >
-                                        {line}
-                                      </span>
-                                    ))}
-                                  </div>
-                                )}
+                                {(() => {
+                                  const customCombiLines = splitBetLines(p.betType).filter(
+                                    (line) =>
+                                      !/^\d+\s+match(?:es|s)?\s+combin[eé]s?$/i.test(line.trim()) &&
+                                      !/^combi\s+\d+\s+match(?:es|s)?$/i.test(line.trim())
+                                  );
+                                  if (customCombiLines.length === 0) return null;
+                                  return (
+                                    <div className="flex flex-col items-center gap-[4px] w-full">
+                                      {customCombiLines.map((line, lIdx) => (
+                                        <span
+                                          key={lIdx}
+                                          className="inline-flex items-center justify-center max-w-full text-center leading-snug px-[11px] py-[4px] rounded-[6px] bg-[#070709] border border-[#1d1d21] border-t-[#070709] border-b-[#313137]/70 shadow-[inset_0_2px_4px_rgba(0,0,0,0.68),0_1px_0_rgba(255,255,255,0.03)] text-[11.5px] font-bold text-[#cbd5e1]"
+                                        >
+                                          {line}
+                                        </span>
+                                      ))}
+                                    </div>
+                                  );
+                                })()}
                               </div>
                             ) : (
                               <div className="flex flex-col gap-2 min-w-0">
@@ -1230,8 +1243,13 @@ export const PicksListView: React.FC<PicksListViewProps> = ({
                                   key={`${p.id}-sel-${sIdx}`}
                                   className="grid grid-cols-[64px_138px_106px_minmax(182px,1fr)_44px_50px_76px_46px_74px] xl:grid-cols-[74px_158px_116px_minmax(244px,1fr)_52px_58px_92px_54px_86px] items-start gap-x-1.5 xl:gap-x-2.5 px-3 xl:px-3.5 py-2 min-h-[42px] border-b border-[#1d1d21]/50 last:border-b-0"
                                 >
-                                  <div className="min-h-[26px] flex items-center mono text-[10px] text-[#7f8ca3]">
-                                    Match {sIdx + 1}
+                                  <div className="min-h-[26px] flex flex-col justify-center leading-tight mono text-[10px] text-[#7f8ca3]">
+                                    <span>Match {sIdx + 1}</span>
+                                    {sel.dateTime && (
+                                      <span className="text-[9.5px] text-[#9aa7bd]">
+                                        {formatPickDateParts(sel.dateTime).timeStr}
+                                      </span>
+                                    )}
                                   </div>
                                   <div className="min-w-0 min-h-[26px] flex items-center">
                                     {sel.league ? (
