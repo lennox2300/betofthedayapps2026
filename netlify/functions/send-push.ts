@@ -147,6 +147,7 @@ export default async (req: Request): Promise<Response> => {
       ok: true,
       id: osData.id || null,
       recipients: typeof osData.recipients === 'number' ? osData.recipients : 0,
+      errors: osData.errors || null,
     });
   } catch {
     return Response.json({ ok: false, error: 'Erreur réseau lors de l’appel OneSignal.' }, { status: 502 });

@@ -9,6 +9,7 @@ import {
   SiteBrandingConfig,
   SocialKey,
   getSiteConfig,
+  renderCrispSquarePngFile,
   saveAndSyncSiteConfig,
   uploadBrandingAssetToSupabase,
 } from '../utils/siteBranding';
@@ -62,6 +63,8 @@ export const SiteIdentityPanel: React.FC<SiteIdentityPanelProps> = ({ onOpenPage
 
   const faviconInputRef = useRef<HTMLInputElement | null>(null);
   const googleLogoInputRef = useRef<HTMLInputElement | null>(null);
+  const mobileAppIconInputRef = useRef<HTMLInputElement | null>(null);
+  const mobileSplashInputRef = useRef<HTMLInputElement | null>(null);
 
   const basePublicOrigin =
     typeof window !== 'undefined' && window.location.hostname.includes('netlify.app')
@@ -306,6 +309,167 @@ export const SiteIdentityPanel: React.FC<SiteIdentityPanelProps> = ({ onOpenPage
             <p className="text-[11px] text-[#ffcc4d]/90">
               Google exige : carré <strong className="text-white">120 × 120 px</strong> · <strong className="text-white">PNG, JPG ou BMP</strong>.
             </p>
+          </div>
+        </div>
+
+        {/* Application Mobile (Icône Android/iOS sans flou & Image de démarrage sur téléphone) */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          {/* Icône App Mobile */}
+          <div className="bg-[#0e0e11] border border-[#27272c] rounded-xl p-3.5 space-y-2.5">
+            <div className="flex items-start justify-between gap-2">
+              <label className="block text-[11px] font-bold text-[#ffcc4d] uppercase tracking-wider">
+                Icône Application Mobile (Écran d’accueil Android / iPhone)
+              </label>
+              {config.mobileAppIconUrl && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    persistConfig(
+                      { ...config, mobileAppIconUrl: '', mobileAppIcon192Url: '' },
+                      'Icône mobile remise par défaut.'
+                    )
+                  }
+                  className="shrink-0 px-2 py-1 rounded bg-[#1d1d21] hover:bg-[#27272c] text-[10px] font-bold text-[#9aa7bd] hover:text-white inline-flex items-center gap-1 cursor-pointer"
+                  title="Remettre l'icône par défaut"
+                >
+                  <RotateCcw size={11} />
+                  <span>Défaut</span>
+                </button>
+              )}
+            </div>
+            <div className="flex items-center gap-3">
+              <div className="w-14 h-14 rounded-2xl bg-[#09090b] border border-[#313137] flex items-center justify-center shrink-0 overflow-hidden shadow-md">
+                <img
+                  src={config.mobileAppIconUrl || '/pwa-512x512.png'}
+                  alt="Icône Application Mobile"
+                  className="w-full h-full object-cover"
+                />
+              </div>
+              <input
+                ref={mobileAppIconInputRef}
+                type="file"
+                accept=".png,.jpg,.jpeg,.webp,.svg,image/*"
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  if (!file) return;
+                  setUploadingSlot('mobile-app-icon');
+                  try {
+                    const [png512, png192] = await Promise.all([
+                      renderCrispSquarePngFile(file, 512),
+                      renderCrispSquarePngFile(file, 192),
+                    ]);
+                    const [res512, res192] = await Promise.all([
+                      uploadBrandingAssetToSupabase(png512, 'mobile-app-icon-512'),
+                      uploadBrandingAssetToSupabase(png192, 'mobile-app-icon-192'),
+                    ]);
+                    const updated: SiteBrandingConfig = {
+                      ...config,
+                      mobileAppIconUrl: res512.url,
+                      mobileAppIcon192Url: res192.url,
+                    };
+                    setConfig(updated);
+                    await persistConfig(
+                      updated,
+                      res512.storedIn === 'supabase'
+                        ? 'Icône mobile (512×512 & 192×192 PNG) enregistrée ! Réinstallez l’app sur le téléphone pour la mettre à jour.'
+                        : 'Icône mobile enregistrée localement.'
+                    );
+                  } finally {
+                    setUploadingSlot(null);
+                  }
+                }}
+                className="hidden"
+              />
+              <div className="space-y-1">
+                <button
+                  type="button"
+                  disabled={uploadingSlot === 'mobile-app-icon'}
+                  onClick={() => mobileAppIconInputRef.current?.click()}
+                  className="px-3 py-1.5 rounded-lg bg-[#1d1d21] hover:bg-[#313137] border border-[#404048] text-white text-[12px] font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  {uploadingSlot === 'mobile-app-icon' ? (
+                    <Loader2 size={13} className="animate-spin text-[#34d399]" />
+                  ) : (
+                    <Upload size={13} className="text-[#34d399]" />
+                  )}
+                  <span>{uploadingSlot === 'mobile-app-icon' ? 'Conversion PNG...' : 'Choisir un logo'}</span>
+                </button>
+                <p className="text-[10.5px] text-[#9aa7bd] leading-snug">
+                  Converti automatiquement en <strong className="text-white">512×512</strong> et <strong className="text-white">192×192 PNG</strong> haute netteté (zéro flou).
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {/* Image / Logo de démarrage plein écran sur téléphone (Splash screen) */}
+          <div className="bg-[#0e0e11] border border-[#27272c] rounded-xl p-3.5 space-y-2.5">
+            <div className="flex items-start justify-between gap-2">
+              <label className="block text-[11px] font-bold text-[#ffcc4d] uppercase tracking-wider">
+                Logo / Écran de démarrage sur téléphone (Ouverture App)
+              </label>
+              {config.mobileSplashUrl && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    persistConfig(
+                      { ...config, mobileSplashUrl: '' },
+                      'Écran de démarrage mobile désactivé.'
+                    )
+                  }
+                  className="shrink-0 px-2 py-1 rounded bg-[#1d1d21] hover:bg-[#27272c] text-[10px] font-bold text-[#9aa7bd] hover:text-white inline-flex items-center gap-1 cursor-pointer"
+                  title="Supprimer l'écran de démarrage"
+                >
+                  <RotateCcw size={11} />
+                  <span>Supprimer</span>
+                </button>
+              )}
+            </div>
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-16 rounded-xl bg-[#09090b] border border-[#313137] flex items-center justify-center shrink-0 overflow-hidden shadow-md">
+                {config.mobileSplashUrl ? (
+                  <img
+                    src={config.mobileSplashUrl}
+                    alt="Logo démarrage téléphone"
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <ImageIcon size={16} className="text-[#7c8ba3]" />
+                )}
+              </div>
+              <input
+                ref={mobileSplashInputRef}
+                type="file"
+                accept=".png,.jpg,.jpeg,.webp,image/*"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  void handleUploadAsset(file, 'mobile-splash', (url) => ({
+                    ...config,
+                    mobileSplashUrl: url,
+                  }));
+                }}
+                className="hidden"
+              />
+              <div className="space-y-1">
+                <button
+                  type="button"
+                  disabled={uploadingSlot === 'mobile-splash'}
+                  onClick={() => mobileSplashInputRef.current?.click()}
+                  className="px-3 py-1.5 rounded-lg bg-[#1d1d21] hover:bg-[#313137] border border-[#404048] text-white text-[12px] font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  {uploadingSlot === 'mobile-splash' ? (
+                    <Loader2 size={13} className="animate-spin text-[#34d399]" />
+                  ) : (
+                    <Upload size={13} className="text-[#34d399]" />
+                  )}
+                  <span>{uploadingSlot === 'mobile-splash' ? 'Envoi...' : 'Choisir image téléphone'}</span>
+                </button>
+                <p className="text-[10.5px] text-[#9aa7bd] leading-snug">
+                  Format taille téléphone conseillé : <strong className="text-white">1080 × 1920 px</strong> (9:16, PNG/JPG/WebP) affiché au lancement sur mobile.
+                </p>
+              </div>
+            </div>
           </div>
         </div>
 

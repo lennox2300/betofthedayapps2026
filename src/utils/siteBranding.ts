@@ -43,6 +43,9 @@ export interface SiteBrandingConfig {
   siteName: string;
   faviconUrl: string;
   googleAppLogoUrl: string;
+  mobileAppIconUrl: string;
+  mobileAppIcon192Url: string;
+  mobileSplashUrl: string;
   badges: Record<SiteBadgeKey, string>;
   socials: Record<SocialKey, SocialLinkEntry>;
   texts: {
@@ -146,6 +149,9 @@ export const DEFAULT_SITE_CONFIG: SiteBrandingConfig = {
   siteName: 'BET OF THE DAY',
   faviconUrl: '',
   googleAppLogoUrl: '',
+  mobileAppIconUrl: '',
+  mobileAppIcon192Url: '',
+  mobileSplashUrl: '',
   badges: { ...DEFAULT_BADGE_URLS },
   socials: {
     telegram: { label: 'Telegram', url: '' },
@@ -272,6 +278,14 @@ function mergeSiteConfig(raw: any): SiteBrandingConfig {
     faviconUrl: typeof safe.faviconUrl === 'string' ? safe.faviconUrl : DEFAULT_SITE_CONFIG.faviconUrl,
     googleAppLogoUrl:
       typeof safe.googleAppLogoUrl === 'string' ? safe.googleAppLogoUrl : DEFAULT_SITE_CONFIG.googleAppLogoUrl,
+    mobileAppIconUrl:
+      typeof safe.mobileAppIconUrl === 'string' ? safe.mobileAppIconUrl : DEFAULT_SITE_CONFIG.mobileAppIconUrl,
+    mobileAppIcon192Url:
+      typeof safe.mobileAppIcon192Url === 'string'
+        ? safe.mobileAppIcon192Url
+        : DEFAULT_SITE_CONFIG.mobileAppIcon192Url,
+    mobileSplashUrl:
+      typeof safe.mobileSplashUrl === 'string' ? safe.mobileSplashUrl : DEFAULT_SITE_CONFIG.mobileSplashUrl,
     badges: {
       ...DEFAULT_SITE_CONFIG.badges,
       ...(safe.badges && typeof safe.badges === 'object' ? safe.badges : {}),
@@ -324,6 +338,27 @@ export function applyDocumentBranding(config: SiteBrandingConfig) {
     }
     iconLink.removeAttribute('type');
     iconLink.href = config.faviconUrl;
+  }
+
+  if (config.mobileAppIconUrl) {
+    let appleLink = document.querySelector("link[rel='apple-touch-icon']") as HTMLLinkElement | null;
+    if (!appleLink) {
+      appleLink = document.createElement('link');
+      appleLink.rel = 'apple-touch-icon';
+      document.head.appendChild(appleLink);
+    }
+    appleLink.href = config.mobileAppIconUrl;
+  }
+
+  const appleTitleMeta = document.querySelector("meta[name='apple-mobile-web-app-title']") as HTMLMetaElement | null;
+  if (appleTitleMeta) {
+    const shortTitle =
+      cleanTitle.length <= 12
+        ? cleanTitle
+        : /^bet\s*of\s*the\s*day$/i.test(cleanTitle)
+          ? 'BetOfTheDay'
+          : cleanTitle.slice(0, 12).trim();
+    appleTitleMeta.content = shortTitle;
   }
 }
 
@@ -472,6 +507,55 @@ export async function uploadBrandingAssetToSupabase(
     storedIn: 'local',
     errorMessage: 'Clé VITE_SUPABASE_ANON_KEY absente — sauvegardé localement.',
   };
+}
+
+export async function renderCrispSquarePngFile(
+  file: File,
+  targetSize: number,
+  backgroundColor = '#09090b'
+): Promise<File> {
+  if (typeof document === 'undefined') return file;
+  const dataUrl = await readFileAsDataUrl(file);
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = targetSize;
+      canvas.height = targetSize;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        resolve(file);
+        return;
+      }
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.fillStyle = backgroundColor;
+      ctx.fillRect(0, 0, targetSize, targetSize);
+
+      const pad = Math.round(targetSize * 0.06);
+      const maxBox = targetSize - pad * 2;
+      const ratio = Math.min(maxBox / Math.max(1, img.width), maxBox / Math.max(1, img.height));
+      const drawW = Math.round(img.width * ratio);
+      const drawH = Math.round(img.height * ratio);
+      const drawX = Math.round((targetSize - drawW) / 2);
+      const drawY = Math.round((targetSize - drawH) / 2);
+      ctx.drawImage(img, drawX, drawY, drawW, drawH);
+
+      canvas.toBlob(
+        (blob) => {
+          if (!blob) {
+            resolve(file);
+            return;
+          }
+          resolve(new File([blob], `app-icon-${targetSize}.png`, { type: 'image/png' }));
+        },
+        'image/png',
+        1
+      );
+    };
+    img.onerror = () => resolve(file);
+    img.src = dataUrl;
+  });
 }
 
 export function useSiteConfig(): SiteBrandingConfig {

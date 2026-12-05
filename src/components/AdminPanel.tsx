@@ -40,6 +40,9 @@ import {
   SupabaseSyncDiagnostics,
 } from '../utils/supabaseSync';
 import {
+  BrowserPushStatus,
+  getBrowserPushStatus,
+  requestBrowserPushPermission,
   sendPushNotification,
   triggerAutoPushForBroadcast,
   triggerAutoPushForPick,
@@ -352,8 +355,12 @@ export default function AdminPanel({ sessionUser, onLogout, onSelectPage }: Admi
   const [pushTarget, setPushTarget] = useState<'all' | 'vip' | 'free'>('all');
   const [pushSending, setPushSending] = useState(false);
   const [pushSuccess, setPushSuccess] = useState<string | null>(null);
+  const [pushZeroWarning, setPushZeroWarning] = useState<string | null>(null);
   const [pushError, setPushError] = useState<string | null>(null);
   const [pushConfigSavedMsg, setPushConfigSavedMsg] = useState<string | null>(null);
+  const [devicePushStatus, setDevicePushStatus] = useState<BrowserPushStatus | null>(null);
+  const [devicePushChecking, setDevicePushChecking] = useState(false);
+  const [devicePushFeedback, setDevicePushFeedback] = useState<string | null>(null);
   const [activeGatewayTab, setActiveGatewayTab] = useState<'stripe' | 'paypal'>('stripe');
   const [openedAdAccordion, setOpenedAdAccordion] = useState<string | null>('banners');
   
@@ -370,8 +377,12 @@ export default function AdminPanel({ sessionUser, onLogout, onSelectPage }: Admi
     ? picks.filter(p => p.agentId === tipsterAgentId)
     : picks)
     .filter(p => {
+      const hasPendingSelection =
+        p.pickType === 'combiné' &&
+        Array.isArray(p.selections) &&
+        p.selections.some((s) => !s.status || s.status === 'pending');
       if (adminPickStatusFilter === 'pending') {
-        return p.status === 'pending';
+        return p.status === 'pending' || hasPendingSelection;
       }
       if (adminPickStatusFilter === 'settled') {
         return p.status === 'win' || p.status === 'loss' || p.status === 'void' || p.status === 'refunded';
@@ -837,6 +848,22 @@ const autoAbbreviateTeam = (name: string): string => {
     };
   }, []);
 
+  const refreshDevicePushStatus = async () => {
+    setDevicePushChecking(true);
+    try {
+      const status = await getBrowserPushStatus();
+      setDevicePushStatus(status);
+    } finally {
+      setDevicePushChecking(false);
+    }
+  };
+
+  useEffect(() => {
+    if (activeSubTab === 'notifications') {
+      void refreshDevicePushStatus();
+    }
+  }, [activeSubTab, notifications.enabled, notifications.oneSignal.appId]);
+
   useEffect(() => {
     if (!vipOpenConfig.enabled || !vipOpenConfig.expiresAt) return;
     const interval = setInterval(() => {
@@ -1099,23 +1126,29 @@ const autoAbbreviateTeam = (name: string): string => {
       ? Math.round(nonVoidSelections.reduce((prod, s) => prod * (s.odds || 1), 1) * 100) / 100
       : 1.00;
 
-    // Auto-calculate parent combiné outcome:
-    // - If any selection is a loss -> combiné is a loss
-    // - If all selections are void -> combiné is void
-    // - If all selections are settled (win/void) -> combiné is won
-    // - Otherwise -> remains pending
+    // Auto-calculate parent combiné outcome ONLY once ALL selections are settled:
+    // - While any selection is still pending -> combiné remains pending so admin can grade all matches
+    // - Once all selections are settled:
+    //   - If any selection is a loss -> combiné is a loss
+    //   - If all selections are void -> combiné is void
+    //   - Otherwise (wins + optional voids) -> combiné is won
     const anyLoss = updatedSelections.some(s => s.status === 'loss' || (s.status as any) === 'lost');
-    const allVoid = updatedSelections.length > 0 && updatedSelections.every(s => s.status === 'void');
+    const allVoid = updatedSelections.length > 0 && updatedSelections.every(s => s.status === 'void' || (s.status as any) === 'refunded');
     const allSettled = updatedSelections.length > 0 && updatedSelections.every(s =>
-      s.status === 'win' || (s.status as any) === 'won' || s.status === 'loss' || (s.status as any) === 'lost' || s.status === 'void'
+      s.status === 'win' ||
+      (s.status as any) === 'won' ||
+      s.status === 'loss' ||
+      (s.status as any) === 'lost' ||
+      s.status === 'void' ||
+      (s.status as any) === 'refunded'
     );
-    const overallStatus: 'pending' | 'win' | 'loss' | 'void' = anyLoss
+    const overallStatus: 'pending' | 'win' | 'loss' | 'void' = !allSettled
+      ? 'pending'
+      : anyLoss
       ? 'loss'
       : allVoid
       ? 'void'
-      : allSettled
-      ? 'win'
-      : 'pending';
+      : 'win';
 
     const updated: Pick = {
       ...found,
@@ -3320,9 +3353,29 @@ const autoAbbreviateTeam = (name: string): string => {
                         {/* Combined subselection individual match managers */}
                         {pick.pickType === 'combiné' && pick.selections && pick.selections.length > 0 && (
                           <div className="mt-2 pt-3.5 border-t border-[#313137] w-full space-y-3">
-                            <p className="text-[13px] font-bold text-[#c3ccdb] uppercase tracking-wider flex items-center gap-1.5">
-                              <span>🔗 VALIDER CHAQUE SÉLECTION COMPOSANT LE COMBINÉ :</span>
-                            </p>
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <p className="text-[13px] font-bold text-[#c3ccdb] uppercase tracking-wider flex items-center gap-1.5">
+                                <span>🔗 VALIDER CHAQUE SÉLECTION COMPOSANT LE COMBINÉ :</span>
+                              </p>
+                              {(() => {
+                                const settledCount = pick.selections.filter(
+                                  (s) => s.status && s.status !== 'pending'
+                                ).length;
+                                const totalCount = pick.selections.length;
+                                return (
+                                  <span
+                                    className={`text-[11px] font-mono font-bold px-2.5 py-0.5 rounded-full border ${
+                                      settledCount < totalCount
+                                        ? 'bg-[#fbbf241a] text-[#fde68a] border-[#fbbf2466]'
+                                        : 'bg-[#34d3991a] text-[#6ee7b7] border-[#34d39966]'
+                                    }`}
+                                  >
+                                    {settledCount}/{totalCount} validé(s)
+                                    {settledCount < totalCount ? ' · reste en attente jusqu’à validation complète' : ''}
+                                  </span>
+                                );
+                              })()}
+                            </div>
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-3 w-full">
                               {pick.selections.map((sel, idx) => {
                                 const selSport = getSportDetails(sel.sport);
@@ -4791,6 +4844,80 @@ const autoAbbreviateTeam = (name: string): string => {
                     </button>
                   </div>
 
+                  {!notifications.oneSignal.appId.trim() && (
+                    <div className="p-3 bg-amber-500/10 border border-amber-500/30 text-amber-300 text-[11px] font-mono rounded flex items-start gap-2">
+                      <AlertTriangle size={15} className="shrink-0 mt-0.5" />
+                      <span>
+                        <strong>App ID manquant côté navigateur :</strong> collez aussi votre <strong>OneSignal App ID</strong> dans le champ ci-dessus et cliquez sur <strong>Enregistrer la configuration API</strong> pour que les téléphones et navigateurs puissent s'abonner.
+                      </span>
+                    </div>
+                  )}
+
+                  {/* Diagnostic et activation sur cet appareil */}
+                  <div className="p-3.5 bg-black/50 border border-[#2a2a2a] rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="space-y-1">
+                      <span className="block text-[10px] text-gray-400 font-mono uppercase tracking-wider">
+                        Statut Push de cet appareil (pour vos tests en direct)
+                      </span>
+                      <div className="text-[11px] font-mono text-white flex flex-wrap items-center gap-2">
+                        {devicePushChecking ? (
+                          <span className="text-gray-400">Vérification en cours...</span>
+                        ) : devicePushStatus?.iosNeedsPwa ? (
+                          <span className="text-amber-300">
+                            📱 Sur iPhone/iPad : ajoutez d'abord le site à l'écran d'accueil (Partager → Sur l'écran d'accueil), puis ouvrez l'app pour activer les push.
+                          </span>
+                        ) : !devicePushStatus?.configured ? (
+                          <span className="text-amber-300">Configurez et enregistrez l'App ID ci-dessus pour activer cet appareil.</span>
+                        ) : devicePushStatus.optedIn ? (
+                          <span className="text-emerald-400 font-bold">
+                            ● Cet appareil est abonné aux alertes{devicePushStatus.subscriptionId ? ` (ID: ${devicePushStatus.subscriptionId.slice(0, 8)}…)` : ''}
+                          </span>
+                        ) : devicePushStatus.permission === 'denied' ? (
+                          <span className="text-red-400">
+                            ✕ Notifications bloquées dans les réglages de ce navigateur (réactivez l'autorisation dans les paramètres du site).
+                          </span>
+                        ) : (
+                          <span className="text-amber-300">○ Cet appareil n'est pas encore abonné sur OneSignal.</span>
+                        )}
+                      </div>
+                      {devicePushFeedback && (
+                        <p className="text-[10.5px] font-mono text-[#f7c600]">{devicePushFeedback}</p>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => void refreshDevicePushStatus()}
+                        className="px-3 py-2 rounded bg-[#18181b] hover:bg-[#27272a] border border-[#333] text-gray-200 text-[10.5px] font-mono font-bold cursor-pointer"
+                      >
+                        Actualiser
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          setDevicePushFeedback(null);
+                          if (notifications.oneSignal.appId.trim()) {
+                            dbStore.saveNotificationsConfig(notifications);
+                          }
+                          const res = await requestBrowserPushPermission();
+                          if (res === 'granted') {
+                            setDevicePushFeedback('Notifications activées sur cet appareil ! Cliquez sur Actualiser dans 2 secondes si besoin.');
+                          } else if (res === 'denied') {
+                            setDevicePushFeedback('Autorisation refusée ou bloquée par le navigateur.');
+                          } else if (res === 'unconfigured') {
+                            setDevicePushFeedback('Enregistrez d’abord votre OneSignal App ID ci-dessus.');
+                          } else {
+                            setDevicePushFeedback('Notifications non supportées sur ce navigateur (sur iOS, utilisez le site ajouté à l’écran d’accueil).');
+                          }
+                          window.setTimeout(() => void refreshDevicePushStatus(), 800);
+                        }}
+                        className="px-3.5 py-2 rounded bg-[#f7c600] hover:bg-[#ffdf00] text-black text-[10.5px] font-mono font-black uppercase cursor-pointer"
+                      >
+                        🔔 Activer sur cet appareil
+                      </button>
+                    </div>
+                  </div>
+
                   {pushConfigSavedMsg && (
                     <div className="p-3 bg-green-500/10 border border-green-500/30 text-green-400 text-xs font-mono rounded flex items-center gap-2">
                       <Check size={14} />
@@ -4805,6 +4932,7 @@ const autoAbbreviateTeam = (name: string): string => {
                         dbStore.saveNotificationsConfig(notifications);
                         setPushConfigSavedMsg("Configuration OneSignal enregistrée et synchronisée avec Supabase.");
                         window.setTimeout(() => setPushConfigSavedMsg(null), 5000);
+                        void refreshDevicePushStatus();
                       }}
                       className="bg-[#f7c600] hover:bg-[#ffdf00] text-black font-mono font-bold text-xs uppercase px-5 py-2.5 rounded shadow transition-all block cursor-pointer"
                     >
@@ -4870,6 +4998,9 @@ const autoAbbreviateTeam = (name: string): string => {
                         <option value="vip">Abonnés VIP uniquement (Actifs)</option>
                         <option value="free">Membres temporaires / Gratuits uniquement</option>
                       </select>
+                      <span className="block text-[9.5px] text-gray-500 font-mono mt-1">
+                        Astuce : pour tester l'envoi sur votre téléphone, utilisez « Tous les abonnés inscrits ».
+                      </span>
                     </div>
 
                     <div className="flex items-end">
@@ -4879,6 +5010,7 @@ const autoAbbreviateTeam = (name: string): string => {
                         onClick={async () => {
                           setPushSending(true);
                           setPushSuccess(null);
+                          setPushZeroWarning(null);
                           setPushError(null);
                           const res = await sendPushNotification({
                             title: pushTitle,
@@ -4889,9 +5021,15 @@ const autoAbbreviateTeam = (name: string): string => {
                           setPushSending(false);
                           if (res.ok) {
                             const count = res.recipients ?? 0;
-                            setPushSuccess(
-                              `Succès : Notification Push « ${pushTitle} » transmise via OneSignal (${count} destinataire${count > 1 ? 's' : ''}).`
-                            );
+                            if (count === 0) {
+                              setPushZeroWarning(
+                                "Requête envoyée à OneSignal, mais 0 appareil abonné trouvé. Vérifiez : 1) que votre App ID est bien enregistré ci-dessus, 2) que vous avez cliqué sur « Activer sur cet appareil » (ou la cloche) sur votre téléphone, et 3) sur iPhone, que le site est ouvert depuis l'écran d'accueil."
+                              );
+                            } else {
+                              setPushSuccess(
+                                `Succès : Notification Push « ${pushTitle} » transmise via OneSignal (${count} destinataire${count > 1 ? 's' : ''}).`
+                              );
+                            }
                           } else {
                             setPushError(res.error || "Échec de l'envoi de la notification Push.");
                           }
@@ -4916,6 +5054,13 @@ const autoAbbreviateTeam = (name: string): string => {
                     <div className="p-4 bg-green-500/10 border border-green-500/30 text-green-400 text-xs font-mono rounded flex items-center gap-2 animate-fadeIn">
                       <Check size={16} />
                       <span>{pushSuccess}</span>
+                    </div>
+                  )}
+
+                  {pushZeroWarning && (
+                    <div className="p-4 bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs font-mono rounded flex items-start gap-2 animate-fadeIn">
+                      <AlertTriangle size={16} className="shrink-0 mt-0.5" />
+                      <span>{pushZeroWarning}</span>
                     </div>
                   )}
 

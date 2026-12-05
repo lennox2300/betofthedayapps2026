@@ -10,62 +10,226 @@ declare global {
 }
 
 let oneSignalInitializedAppId: string | null = null;
+let oneSignalInitPromise: Promise<boolean> | null = null;
+
+export function getResolvedOneSignalAppId(): string {
+  try {
+    const cfg = dbStore.getNotificationsConfig();
+    const fromCfg = (cfg.oneSignal?.appId || '').trim();
+    if (fromCfg) return fromCfg;
+  } catch {
+    // ignore
+  }
+  return String((import.meta as any).env?.VITE_ONESIGNAL_APP_ID || '').trim();
+}
+
+export function isIosSafariNeedsHomeScreen(): boolean {
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  const isIos = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  if (!isIos) return false;
+  const isStandalone =
+    window.matchMedia?.('(display-mode: standalone)')?.matches || Boolean((navigator as any).standalone);
+  return !isStandalone;
+}
+
+function initOneSignalCore(appId: string, safariWebId?: string): Promise<boolean> {
+  if (typeof window === 'undefined' || !appId) return Promise.resolve(false);
+  if (oneSignalInitializedAppId === appId && oneSignalInitPromise) {
+    return oneSignalInitPromise;
+  }
+  oneSignalInitializedAppId = appId;
+  window.OneSignalDeferred = window.OneSignalDeferred || [];
+
+  oneSignalInitPromise = new Promise((resolve) => {
+    window.OneSignalDeferred!.push(async (OneSignal: any) => {
+      try {
+        await OneSignal.init({
+          appId,
+          safari_web_id: (safariWebId || '').trim() || undefined,
+          serviceWorkerPath: 'onesignal/OneSignalSDKWorker.js',
+          serviceWorkerParam: { scope: '/onesignal/' },
+          allowLocalhostAsSecureOrigin: true,
+          notifyButton: {
+            enable: true,
+            size: 'small',
+            position: 'bottom-right',
+            offset: {
+              bottom: '76px',
+              right: '14px',
+            },
+            showCredit: false,
+            text: {
+              'tip.state.unsubscribed': 'Recevoir les alertes pronostics',
+              'tip.state.subscribed': 'Notifications activées',
+              'tip.state.blocked': 'Notifications bloquées',
+              'message.prenotify': 'Cliquez pour activer les alertes pronostics',
+              'message.action.subscribed': 'Merci ! Vous recevrez les prochains pronostics en direct.',
+              'message.action.resubscribed': 'Notifications réactivées !',
+              'message.action.unsubscribed': 'Vous ne recevrez plus de notifications.',
+              'dialog.main.title': 'Alertes Bet of the Day',
+              'dialog.main.button.subscribe': 'ACTIVER',
+              'dialog.main.button.unsubscribe': 'DÉSACTIVER',
+              'dialog.blocked.title': 'Débloquer les notifications',
+              'dialog.blocked.message': 'Autorisez les notifications dans les réglages du navigateur pour recevoir les alertes.',
+            },
+          },
+          promptOptions: {
+            slidedown: {
+              prompts: [
+                {
+                  type: 'push',
+                  autoPrompt: false,
+                  text: {
+                    actionMessage: 'Recevez nos nouveaux pronostics et alertes VIP en direct sur votre appareil.',
+                    acceptButton: 'Autoriser',
+                    cancelButton: 'Plus tard',
+                  },
+                },
+              ],
+            },
+          },
+        });
+        resolve(true);
+      } catch {
+        resolve(false);
+      }
+    });
+  });
+
+  return oneSignalInitPromise;
+}
 
 export function initOneSignalIfConfigured(): void {
   if (typeof window === 'undefined') return;
   if (getCookieConsentChoice() !== 'accepted') return;
   try {
     const cfg = dbStore.getNotificationsConfig();
-    const appId = (cfg.oneSignal?.appId || '').trim();
+    const appId = getResolvedOneSignalAppId();
     if (!cfg.enabled || !appId || oneSignalInitializedAppId === appId) return;
-
-    oneSignalInitializedAppId = appId;
-    window.OneSignalDeferred = window.OneSignalDeferred || [];
-    window.OneSignalDeferred.push(async (OneSignal: any) => {
-      try {
-        await OneSignal.init({
-          appId,
-          safari_web_id: (cfg.oneSignal?.safariWebId || '').trim() || undefined,
-          serviceWorkerPath: 'OneSignalSDKWorker.js',
-          serviceWorkerParam: { scope: '/' },
-          allowLocalhostAsSecureOrigin: true,
-          notifyButton: {
-            enable: true,
-          },
-        });
-      } catch {
-        // Ignore duplicate init or blocked browser contexts
-      }
-    });
+    void initOneSignalCore(appId, cfg.oneSignal?.safariWebId);
   } catch {
     // ignore
   }
 }
 
-export async function requestBrowserPushPermission(): Promise<'granted' | 'denied' | 'unavailable'> {
-  if (typeof window === 'undefined' || !('Notification' in window)) {
+export interface BrowserPushStatus {
+  supported: boolean;
+  configured: boolean;
+  permission: NotificationPermission | 'unsupported';
+  optedIn: boolean;
+  subscriptionId: string | null;
+  iosNeedsPwa: boolean;
+}
+
+export async function getBrowserPushStatus(): Promise<BrowserPushStatus> {
+  if (typeof window === 'undefined' || !('Notification' in window) || !('serviceWorker' in navigator)) {
+    return {
+      supported: false,
+      configured: Boolean(getResolvedOneSignalAppId()),
+      permission: 'unsupported',
+      optedIn: false,
+      subscriptionId: null,
+      iosNeedsPwa: isIosSafariNeedsHomeScreen(),
+    };
+  }
+
+  const cfg = dbStore.getNotificationsConfig();
+  const appId = getResolvedOneSignalAppId();
+  const configured = Boolean(cfg.enabled && appId);
+  const permission = Notification.permission;
+  const iosNeedsPwa = isIosSafariNeedsHomeScreen();
+
+  if (!configured) {
+    return {
+      supported: true,
+      configured: false,
+      permission,
+      optedIn: false,
+      subscriptionId: null,
+      iosNeedsPwa,
+    };
+  }
+
+  await initOneSignalCore(appId, cfg.oneSignal?.safariWebId);
+
+  return new Promise((resolve) => {
+    window.OneSignalDeferred = window.OneSignalDeferred || [];
+    window.OneSignalDeferred.push(async (OneSignal: any) => {
+      try {
+        const optedIn = Boolean(OneSignal?.User?.PushSubscription?.optedIn);
+        const subscriptionId = OneSignal?.User?.PushSubscription?.id
+          ? String(OneSignal.User.PushSubscription.id)
+          : null;
+        resolve({
+          supported: true,
+          configured: true,
+          permission: Notification.permission,
+          optedIn,
+          subscriptionId,
+          iosNeedsPwa,
+        });
+      } catch {
+        resolve({
+          supported: true,
+          configured: true,
+          permission: Notification.permission,
+          optedIn: false,
+          subscriptionId: null,
+          iosNeedsPwa,
+        });
+      }
+    });
+  });
+}
+
+export async function requestBrowserPushPermission(): Promise<'granted' | 'denied' | 'unavailable' | 'unconfigured'> {
+  if (typeof window === 'undefined' || !('Notification' in window) || !('serviceWorker' in navigator)) {
     return 'unavailable';
   }
   const cfg = dbStore.getNotificationsConfig();
-  if (cfg.enabled && cfg.oneSignal?.appId && window.OneSignalDeferred) {
-    return new Promise((resolve) => {
-      window.OneSignalDeferred!.push(async (OneSignal: any) => {
+  const appId = getResolvedOneSignalAppId();
+  if (!cfg.enabled || !appId) {
+    return 'unconfigured';
+  }
+
+  const initialized = await initOneSignalCore(appId, cfg.oneSignal?.safariWebId);
+  if (!initialized && Notification.permission !== 'granted') {
+    const perm = await Notification.requestPermission();
+    return perm === 'granted' ? 'granted' : 'denied';
+  }
+
+  return new Promise((resolve) => {
+    window.OneSignalDeferred = window.OneSignalDeferred || [];
+    window.OneSignalDeferred.push(async (OneSignal: any) => {
+      try {
+        await OneSignal.Notifications.requestPermission();
+        if (Notification.permission === 'granted') {
+          try {
+            await OneSignal.User?.PushSubscription?.optIn?.();
+          } catch {
+            // ignore
+          }
+          resolve('granted');
+          return;
+        }
+        resolve('denied');
+      } catch {
         try {
-          await OneSignal.Notifications.requestPermission();
-          resolve(Notification.permission === 'granted' ? 'granted' : 'denied');
+          const perm = await Notification.requestPermission();
+          resolve(perm === 'granted' ? 'granted' : 'denied');
         } catch {
           resolve('unavailable');
         }
-      });
+      }
     });
-  }
-  const perm = await Notification.requestPermission();
-  return perm === 'granted' ? 'granted' : 'denied';
+  });
 }
 
 export interface SendPushResult {
   ok: boolean;
   recipients?: number;
+  errors?: unknown;
   error?: string;
 }
 
@@ -107,13 +271,14 @@ export async function sendPushNotification(params: {
         message: params.message,
         url: params.url || '/',
         segment: params.segment || 'all',
-        appId: cfg.oneSignal?.appId || '',
+        appId: getResolvedOneSignalAppId(),
       }),
     });
 
     const data = (await res.json().catch(() => ({}))) as {
       ok?: boolean;
       recipients?: number;
+      errors?: unknown;
       error?: string;
     };
 
@@ -124,7 +289,7 @@ export async function sendPushNotification(params: {
       };
     }
 
-    return { ok: true, recipients: data.recipients ?? 0 };
+    return { ok: true, recipients: data.recipients ?? 0, errors: data.errors };
   } catch {
     return { ok: false, error: 'Impossible de joindre le service d’envoi Push.' };
   }

@@ -30,6 +30,29 @@ type AppView = 'visitor' | 'vip' | 'admin' | FooterPageKey;
 
 export default function App() {
   const siteConfig = useSiteConfig();
+  const [showMobileSplash, setShowMobileSplash] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !siteConfig.mobileSplashUrl) return;
+    try {
+      const isMobileOrApp =
+        window.innerWidth < 1024 ||
+        window.matchMedia('(display-mode: standalone)').matches ||
+        Boolean((window.navigator as unknown as { standalone?: boolean }).standalone);
+      if (!isMobileOrApp) return;
+      if (window.sessionStorage.getItem('betofday_splash_seen') === '1') return;
+      window.sessionStorage.setItem('betofday_splash_seen', '1');
+      setShowMobileSplash(true);
+    } catch {
+      // ignore
+    }
+  }, [siteConfig.mobileSplashUrl]);
+
+  useEffect(() => {
+    if (!showMobileSplash) return;
+    const timer = window.setTimeout(() => setShowMobileSplash(false), 1150);
+    return () => window.clearTimeout(timer);
+  }, [showMobileSplash]);
 
   // Global View and Auth states (supports direct public URLs like /confidentialite, /cgu, /faqs, etc.)
   const [currentView, setCurrentView] = useState<AppView>(() => {
@@ -1308,6 +1331,20 @@ export default function App() {
           }
         }}
       />
+
+      {showMobileSplash && siteConfig.mobileSplashUrl && (
+        <div
+          onClick={() => setShowMobileSplash(false)}
+          className="fixed inset-0 z-[200] bg-[#09090b] flex items-center justify-center cursor-pointer animate-fadeIn"
+          aria-label="Chargement de l'application"
+        >
+          <img
+            src={siteConfig.mobileSplashUrl}
+            alt={siteConfig.siteName}
+            className="w-full h-full object-cover sm:object-contain"
+          />
+        </div>
+      )}
     </div>
   );
 }

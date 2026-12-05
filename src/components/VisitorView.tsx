@@ -37,6 +37,7 @@ import { initOneSignalIfConfigured } from '../utils/pushNotifications';
 import { FooterPageKey, SOCIAL_ICON_PATHS, SocialKey, resolveFooterPageFromPath, useSiteConfig } from '../utils/siteBranding';
 import { MAIN_TAB_PATHS, MainTabKey, resolveMainTabFromPath, updateRouteSeoMeta } from '../utils/seo';
 import { sanitizeHttpUrl } from '../utils/urlUtils';
+import { PWAInstallButton } from './PWAInstallButton';
 import { BarChart3, LayoutDashboard, TrendingUp, ArrowLeft, Newspaper, AlertTriangle } from 'lucide-react';
 
 interface VisitorViewProps {
@@ -2320,6 +2321,10 @@ export default function VisitorView({
                   </div>
                 );
               })()}
+
+              <div className="flex justify-center pt-1">
+                <PWAInstallButton />
+              </div>
 
               <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-2 pt-2 text-[12px] text-[#9aa7bd]">
                 <button

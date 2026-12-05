@@ -31,7 +31,9 @@ self.addEventListener('fetch', (event) => {
   // Ne jamais mettre en cache les appels API, Netlify Functions ou les Service Workers
   if (
     url.pathname === '/sw.js' ||
+    url.pathname === '/manifest.webmanifest' ||
     url.pathname === '/OneSignalSDKWorker.js' ||
+    url.pathname.startsWith('/onesignal/') ||
     url.pathname.startsWith('/api/') ||
     url.pathname.startsWith('/.netlify/')
   ) {
