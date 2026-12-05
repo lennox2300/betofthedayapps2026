@@ -1,5 +1,5 @@
-// Bet of the Day — Service Worker auto-mis à jour à chaque déploiement
-const CACHE_NAME = 'betofday-static-v1';
+// Bet of the Day — Service Worker Network-First
+const CACHE_NAME = 'betofday-static-v2';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(self.skipWaiting());

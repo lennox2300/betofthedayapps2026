@@ -10,24 +10,28 @@ createRoot(document.getElementById('root')!).render(
 );
 
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
-  window.addEventListener('load', () => {
-    let refreshing = false;
-    navigator.serviceWorker.addEventListener('controllerchange', () => {
-      if (refreshing) return;
-      refreshing = true;
-      window.location.reload();
-    });
-
-    navigator.serviceWorker
-      .register('/sw.js', { updateViaCache: 'none' })
-      .then((registration) => {
-        registration.update().catch(() => {});
-        document.addEventListener('visibilitychange', () => {
-          if (document.visibilityState === 'visible') {
-            registration.update().catch(() => {});
+  window.addEventListener('load', async () => {
+    try {
+      // Nettoie d'éventuels anciens Service Workers OneSignal enregistrés à la racine "/"
+      const registrations = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(
+        registrations.map((reg) => {
+          const scriptUrl =
+            reg.active?.scriptURL || reg.waiting?.scriptURL || reg.installing?.scriptURL || '';
+          if (
+            scriptUrl.endsWith('/OneSignalSDKWorker.js') &&
+            !scriptUrl.includes('/onesignal/')
+          ) {
+            return reg.unregister().catch(() => false);
           }
-        });
-      })
-      .catch(() => {});
+          return Promise.resolve(false);
+        })
+      );
+
+      await navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' });
+    } catch {
+      // Ignore silent SW registration errors
+    }
   });
 }
+
