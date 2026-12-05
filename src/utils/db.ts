@@ -1,4 +1,4 @@
-import { SportAgent, Pick, Member, ChatMessage, PlatformStats, SportAgentId, Broadcast, MonetisationConfig, AdsConfig, NotificationsConfig, VipOpenConfig, SuperBankerItem } from '../types';
+import { SportAgent, Pick, Member, ChatMessage, PlatformStats, SportAgentId, Broadcast, MonetisationConfig, AdsConfig, NotificationsConfig, VipOpenConfig, SuperBankerItem, BankrollAdjustments } from '../types';
 import { archiveAndPurgeExpiredMonths, clearSeasonArchives, loadSeasonArchives, SeasonArchiveStore } from './seasonArchive';
 import { deleteSuperBankerImageIfSupabase } from './superBankerUtils';
 import {
@@ -652,6 +652,12 @@ const INITIAL_VIP_OPEN: VipOpenConfig = {
   durationUnit: 'hours'
 };
 
+const INITIAL_BANKROLL_ADJUSTMENTS: BankrollAdjustments = {
+  PUBLIC: 0,
+  VIP: 0,
+  SUPER_BANKER: 0,
+};
+
 function initializeLocalStorage() {
   const cachedAgents = localStorage.getItem('betofday_agents');
   if (!cachedAgents || cachedAgents.includes('Marcus') || cachedAgents.includes('Sophia') || cachedAgents.includes('Football Européen') || !cachedAgents.includes('facebookUrl') || !cachedAgents.includes('telegramUrl')) {
@@ -1222,6 +1228,33 @@ export const dbStore = {
   isVipOpenActive: (): boolean => {
     const cfg = dbStore.getVipOpenConfig();
     return Boolean(cfg.enabled && cfg.expiresAt && new Date(cfg.expiresAt).getTime() > Date.now());
+  },
+
+  // AJUSTEMENTS MANUELS DU SOLDE (AFFICHAGE UNIQUEMENT, SANS AFFECTER LES CALCULS DE PARIS)
+  getBankrollAdjustments: (): BankrollAdjustments => {
+    try {
+      const raw = localStorage.getItem('betofday_bankroll_adjustments');
+      if (!raw) return { ...INITIAL_BANKROLL_ADJUSTMENTS };
+      const parsed = JSON.parse(raw) as Partial<BankrollAdjustments>;
+      return {
+        PUBLIC: Number.isFinite(Number(parsed.PUBLIC)) ? Number(parsed.PUBLIC) : 0,
+        VIP: Number.isFinite(Number(parsed.VIP)) ? Number(parsed.VIP) : 0,
+        SUPER_BANKER: Number.isFinite(Number(parsed.SUPER_BANKER)) ? Number(parsed.SUPER_BANKER) : 0,
+      };
+    } catch {
+      return { ...INITIAL_BANKROLL_ADJUSTMENTS };
+    }
+  },
+
+  saveBankrollAdjustments: (adjustments: BankrollAdjustments) => {
+    const sanitized: BankrollAdjustments = {
+      PUBLIC: Math.round((Number(adjustments.PUBLIC) || 0) * 100) / 100,
+      VIP: Math.round((Number(adjustments.VIP) || 0) * 100) / 100,
+      SUPER_BANKER: Math.round((Number(adjustments.SUPER_BANKER) || 0) * 100) / 100,
+    };
+    localStorage.setItem('betofday_bankroll_adjustments', JSON.stringify(sanitized));
+    void pushAppConfigToSupabase('bankroll_adjustments', sanitized);
+    dispatchDbUpdated();
   },
 
   // SUPER BANKER (AFFICHAGE LIVE PERMANENT JUSQU'À RÉSULTAT/SUPPRESSION — PURGE AUTO LE 5 DU MOIS)

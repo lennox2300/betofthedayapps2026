@@ -14,7 +14,7 @@ import {
   syncLogosFromSupabase,
 } from '../utils/logoUtils';
 import { isSupabaseConfigured } from '../utils/supabaseClient';
-import { Pick, PickSelection, Member, SportAgent, PlatformStats, SportAgentId, SubscriptionDuration, Broadcast, MonetisationConfig, AdsConfig, NotificationsConfig, VipOpenConfig } from '../types';
+import { Pick, PickSelection, Member, SportAgent, PlatformStats, SportAgentId, SubscriptionDuration, Broadcast, MonetisationConfig, AdsConfig, NotificationsConfig, VipOpenConfig, SuperBankerItem, BankrollAdjustments } from '../types';
 import { 
   Users, TrendingUp, PlusCircle, Check, X, Trash2, Shield, Edit,
   Award, AlertTriangle, FileText, Search, Filter, AlertCircle, Clock, LogOut, LayoutDashboard, Volume2, Image as ImageIcon,
@@ -30,9 +30,20 @@ import {
   comparePicksChronologicalAsc,
   comparePicksDayDescTimeAsc,
   getLocalDateTimeString,
+  getPickProfit,
+  isPickSettled,
+  isStandardBetPick,
   parseLocalDateTimeToIso,
   sortPickSelectionsChronological,
 } from '../utils/pickDisplay';
+import { loadSeasonArchives, summarizeArchivedMonths } from '../utils/seasonArchive';
+import { classifyPickSport } from '../utils/sportUtils';
+import {
+  SUPER_BANKER_INITIAL_BANKROLL,
+  computeSuperBankerStats,
+  isSuperBankerSettled,
+  loadSuperBankerArchives,
+} from '../utils/superBankerArchive';
 import {
   DB_UPDATED_EVENT,
   forcePushAllLocalToSupabase,
@@ -338,6 +349,14 @@ export default function AdminPanel({ sessionUser, onLogout, onSelectPage }: Admi
   const [stats, setStats] = useState<PlatformStats>(() => dbStore.getStats());
   const [members, setMembers] = useState<Member[]>(() => dbStore.getMembers());
   const [picks, setPicks] = useState<Pick[]>(() => dbStore.getPicks());
+  const [superBankers, setSuperBankers] = useState<SuperBankerItem[]>(() => dbStore.getSuperBankerItems());
+  const [bankrollAdjustments, setBankrollAdjustments] = useState<BankrollAdjustments>(() => dbStore.getBankrollAdjustments());
+  const [soldeInputBySpace, setSoldeInputBySpace] = useState<Record<'PUBLIC' | 'VIP' | 'SUPER_BANKER', string>>({
+    PUBLIC: '',
+    VIP: '',
+    SUPER_BANKER: '',
+  });
+  const [soldeFeedback, setSoldeFeedback] = useState<string | null>(null);
   const [agents, setAgents] = useState<SportAgent[]>(() => dbStore.getAgents());
   const [broadcasts, setBroadcasts] = useState<Broadcast[]>(() => dbStore.getBroadcasts());
 
@@ -751,6 +770,8 @@ const autoAbbreviateTeam = (name: string): string => {
     setStats(dbStore.getStats());
     setMembers(dbStore.getMembers());
     setPicks(dbStore.getPicks());
+    setSuperBankers(dbStore.getSuperBankerItems());
+    setBankrollAdjustments(dbStore.getBankrollAdjustments());
     setAgents(dbStore.getAgents());
     setBroadcasts(dbStore.getBroadcasts());
     setMonetisation(dbStore.getMonetisationConfig());
@@ -835,6 +856,104 @@ const autoAbbreviateTeam = (name: string): string => {
     );
   };
 
+  const spaceBankrollOverview = useMemo(() => {
+    const standardPicks = picks.filter((p) => isStandardBetPick(p));
+    const archives = loadSeasonArchives();
+
+    const computeStandardProfit = (rub: 'PUBLIC' | 'VIP') => {
+      const spaceSettled = standardPicks.filter((p) => {
+        if (rub === 'PUBLIC' ? p.isPublic !== true : p.isPublic === true) return false;
+        if (rub === 'PUBLIC' && classifyPickSport(p) === 'Multisport') return false;
+        return isPickSettled(p.status);
+      });
+      const liveMonths = new Set<string>();
+      for (const p of spaceSettled) {
+        if (p.dateTime) liveMonths.add(p.dateTime.slice(0, 7));
+      }
+      const archSummary = summarizeArchivedMonths(archives, rub, liveMonths);
+      const liveProfit = spaceSettled.reduce((acc, p) => acc + getPickProfit(p), 0);
+      return Math.round((liveProfit + archSummary.profit) * 100) / 100;
+    };
+
+    const publicProfit = computeStandardProfit('PUBLIC');
+    const vipProfit = computeStandardProfit('VIP');
+
+    const sbSettled = superBankers.filter((it) => isSuperBankerSettled(it));
+    const sbLiveMonths = new Set(
+      sbSettled.map((it) => {
+        const d = new Date(it.dateTime || it.createdAt);
+        return isNaN(d.getTime())
+          ? ''
+          : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+      })
+    );
+    const sbArchives = loadSuperBankerArchives();
+    const sbArchivedExtras = Object.values(sbArchives).flatMap((s) =>
+      Object.values(s.months || {}).filter((m) => !sbLiveMonths.has(m.monthKey))
+    );
+    const sbProfit = Math.round(computeSuperBankerStats(sbSettled, sbArchivedExtras, 'All').profit * 100) / 100;
+
+    return [
+      {
+        key: 'PUBLIC' as const,
+        label: 'Espace Public',
+        accent: '#34d399',
+        base: 8000,
+        profit: publicProfit,
+        adjustment: bankrollAdjustments.PUBLIC || 0,
+        displayed: 8000 + publicProfit + (bankrollAdjustments.PUBLIC || 0),
+      },
+      {
+        key: 'VIP' as const,
+        label: 'Espace VIP',
+        accent: '#fbbf24',
+        base: 8000,
+        profit: vipProfit,
+        adjustment: bankrollAdjustments.VIP || 0,
+        displayed: 8000 + vipProfit + (bankrollAdjustments.VIP || 0),
+      },
+      {
+        key: 'SUPER_BANKER' as const,
+        label: 'Super Banker',
+        accent: '#f59e0b',
+        base: SUPER_BANKER_INITIAL_BANKROLL,
+        profit: sbProfit,
+        adjustment: bankrollAdjustments.SUPER_BANKER || 0,
+        displayed: SUPER_BANKER_INITIAL_BANKROLL + sbProfit + (bankrollAdjustments.SUPER_BANKER || 0),
+      },
+    ];
+  }, [picks, superBankers, bankrollAdjustments]);
+
+  const handleAdjustSpaceBankroll = (spaceKey: 'PUBLIC' | 'VIP' | 'SUPER_BANKER', sign: 1 | -1) => {
+    const raw = (soldeInputBySpace[spaceKey] || '').replace(',', '.').trim();
+    const amount = parseFloat(raw);
+    if (isNaN(amount) || amount <= 0) {
+      setSoldeFeedback('Saisissez un montant positif en euros (ex : 500).');
+      return;
+    }
+    const current = dbStore.getBankrollAdjustments();
+    const next: BankrollAdjustments = {
+      ...current,
+      [spaceKey]: Math.round(((current[spaceKey] || 0) + sign * amount) * 100) / 100,
+    };
+    dbStore.saveBankrollAdjustments(next);
+    setBankrollAdjustments(next);
+    setSoldeInputBySpace((prev) => ({ ...prev, [spaceKey]: '' }));
+    const labelMap = { PUBLIC: 'Public', VIP: 'VIP', SUPER_BANKER: 'Super Banker' };
+    setSoldeFeedback(
+      `${sign > 0 ? '+' : '-'}${amount.toLocaleString('fr-FR')} € appliqué au solde ${labelMap[spaceKey]} (calculs des paris inchangés).`
+    );
+  };
+
+  const handleResetSpaceAdjustment = (spaceKey: 'PUBLIC' | 'VIP' | 'SUPER_BANKER') => {
+    const current = dbStore.getBankrollAdjustments();
+    const next: BankrollAdjustments = { ...current, [spaceKey]: 0 };
+    dbStore.saveBankrollAdjustments(next);
+    setBankrollAdjustments(next);
+    const labelMap = { PUBLIC: 'Public', VIP: 'VIP', SUPER_BANKER: 'Super Banker' };
+    setSoldeFeedback(`Ajustement remis à 0 € sur ${labelMap[spaceKey]}.`);
+  };
+
   useEffect(() => {
     refreshAdminData();
     const handleDbUpdated = () => {
@@ -843,8 +962,10 @@ const autoAbbreviateTeam = (name: string): string => {
       setContactEmail(dbStore.getContactEmail());
     };
     window.addEventListener(DB_UPDATED_EVENT, handleDbUpdated);
+    window.addEventListener('betofday:super-banker-updated', handleDbUpdated);
     return () => {
       window.removeEventListener(DB_UPDATED_EVENT, handleDbUpdated);
+      window.removeEventListener('betofday:super-banker-updated', handleDbUpdated);
     };
   }, []);
 
@@ -1566,8 +1687,8 @@ const autoAbbreviateTeam = (name: string): string => {
           <div className="space-y-6">
             <div className="bg-[#111111] p-5 rounded-lg border border-[#222] shadow-lg flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
               <div>
-                <h1 className="text-xl font-display font-black uppercase text-white tracking-tight sm:text-2xl font-mono">📊 STATISTIQUES CONSOLE</h1>
-                <p className="text-xs text-gray-400 mt-1">Rapports d'activité de l'application connectée sur le capital de €10 000 euros.</p>
+                <h1 className="text-2xl sm:text-3xl font-display font-black uppercase text-white tracking-tight font-mono">📊 STATISTIQUES CONSOLE</h1>
+                <p className="text-sm sm:text-base font-medium text-gray-300 mt-1.5">Rapports d&apos;activité de l&apos;application connectée sur le capital de 8 000 €.</p>
               </div>
 
               <div className="flex flex-wrap items-center gap-3">
@@ -1640,8 +1761,10 @@ const autoAbbreviateTeam = (name: string): string => {
                 <span className="block text-[9px] text-gray-500 uppercase tracking-widest font-mono">Membres VIP</span>
                 <p className="text-xl font-bold text-white font-mono mt-1">{stats.activeMembers} / {stats.totalMembers}</p>
                 <div className="flex items-center space-x-2 mt-2">
-                  <span className="text-[9px] bg-green-500/10 text-green-500 font-semibold px-1 rounded">+{Math.round((stats.activeMembers / stats.totalMembers) * 100)}%</span>
-                  <span className="text-[9px] text-gray-500">Taux d'activité</span>
+                  <span className="text-[9px] bg-green-500/10 text-green-500 font-semibold px-1 rounded">
+                    {stats.totalMembers > 0 ? Math.round((stats.activeMembers / stats.totalMembers) * 100) : 0}%
+                  </span>
+                  <span className="text-[9px] text-gray-400">Membres VIP actifs</span>
                 </div>
               </div>
 
@@ -1673,6 +1796,127 @@ const autoAbbreviateTeam = (name: string): string => {
                 </div>
               </div>
             </div>
+
+            {/* CONTRÔLE DU SOLDE (AJOUT / RETRAIT SANS AFFECTER LES CALCULS DE PARIS) */}
+            {!isTipster && (
+              <div className="bg-gradient-to-t from-[#151518] to-[#1d1d21] p-5 rounded-[14px] border border-[#27272c] shadow-[0_6px_16px_rgba(0,0,0,0.35)] space-y-4">
+                <div className="flex flex-col md:flex-row md:items-center justify-between gap-2 border-b border-[#27272c] pb-3.5">
+                  <div>
+                    <h3 className="text-sm sm:text-base font-mono font-black uppercase tracking-wider text-[#f7c600]">
+                      💰 Contrôle du Solde (sans affecter les calculs)
+                    </h3>
+                    <p className="text-xs text-[#c3ccdb] mt-1">
+                      Ajoutez ou retirez un montant sur le solde affiché (Public, VIP, Super Banker). Vos gains réels, ROI, taux de réussite et courbes restent 100% intacts.
+                    </p>
+                  </div>
+                </div>
+
+                {soldeFeedback && (
+                  <div className="px-3.5 py-2 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs font-mono font-semibold flex items-center justify-between gap-2">
+                    <span>{soldeFeedback}</span>
+                    <button
+                      type="button"
+                      onClick={() => setSoldeFeedback(null)}
+                      className="text-emerald-200 hover:text-white cursor-pointer"
+                      aria-label="Fermer"
+                    >
+                      <X size={14} />
+                    </button>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  {spaceBankrollOverview.map((space) => (
+                    <div
+                      key={space.key}
+                      className="rounded-xl bg-[#111115] border border-[#2a2a32] p-4 space-y-3"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span
+                          style={{ color: space.accent }}
+                          className="text-xs font-mono font-black uppercase tracking-wider"
+                        >
+                          {space.label}
+                        </span>
+                        {space.adjustment !== 0 && (
+                          <button
+                            type="button"
+                            onClick={() => handleResetSpaceAdjustment(space.key)}
+                            className="text-[10px] font-mono font-bold text-gray-400 hover:text-white underline cursor-pointer"
+                          >
+                            Remettre à 0
+                          </button>
+                        )}
+                      </div>
+
+                      <div>
+                        <span className="block text-[10px] text-gray-400 uppercase font-mono">
+                          Solde affiché sur le site
+                        </span>
+                        <p className="text-2xl font-mono font-black text-white tabular-nums mt-0.5">
+                          {space.displayed.toLocaleString('fr-FR', {
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 2,
+                          })}{' '}
+                          €
+                        </p>
+                        <p className="text-[11px] text-gray-400 font-mono mt-1">
+                          Base {space.base.toLocaleString('fr-FR')} € · Paris :{' '}
+                          <span className={space.profit >= 0 ? 'text-emerald-400' : 'text-red-400'}>
+                            {space.profit >= 0 ? '+' : ''}
+                            {space.profit.toLocaleString('fr-FR', {
+                              minimumFractionDigits: 2,
+                              maximumFractionDigits: 2,
+                            })}{' '}
+                            €
+                          </span>
+                          {' · '}Ajust. :{' '}
+                          <span className="text-[#f7c600] font-bold">
+                            {space.adjustment >= 0 ? '+' : ''}
+                            {space.adjustment.toLocaleString('fr-FR', {
+                              minimumFractionDigits: 2,
+                              maximumFractionDigits: 2,
+                            })}{' '}
+                            €
+                          </span>
+                        </p>
+                      </div>
+
+                      <div className="flex items-center gap-2 pt-1">
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          placeholder="Montant €"
+                          value={soldeInputBySpace[space.key]}
+                          onChange={(e) =>
+                            setSoldeInputBySpace((prev) => ({
+                              ...prev,
+                              [space.key]: e.target.value,
+                            }))
+                          }
+                          className="w-full min-w-0 bg-[#09090b] border border-[#313137] rounded-lg px-2.5 py-2 text-xs text-white font-mono focus:outline-none focus:border-[#f7c600]"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleAdjustSpaceBankroll(space.key, 1)}
+                          className="px-2.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-mono font-black uppercase whitespace-nowrap cursor-pointer transition"
+                        >
+                          + Ajouter
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleAdjustSpaceBankroll(space.key, -1)}
+                          className="px-2.5 py-2 rounded-lg bg-red-600/90 hover:bg-red-500 text-white text-[11px] font-mono font-black uppercase whitespace-nowrap cursor-pointer transition"
+                        >
+                          - Retirer
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {/* OPTION ADMIN : VIP OUVERT À TOUS (DURÉE LIMITÉE) */}
             {!isTipster && (

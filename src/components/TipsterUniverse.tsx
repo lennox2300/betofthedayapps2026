@@ -1,5 +1,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import { Pick } from '../types';
+import { BankrollAdjustments, Pick } from '../types';
+import { dbStore } from '../utils/db';
+import { DB_UPDATED_EVENT } from '../utils/supabaseSync';
 import { MonthlyRecapCards } from './MonthlyRecapCards';
 import { InteractiveCurveChart, CurveDataPoint } from './InteractiveCurveChart';
 import {
@@ -69,9 +71,22 @@ export const TipsterUniverse: React.FC<TipsterUniverseProps> = ({
   resetKey = 0,
 }) => {
   const [activeView, setActiveView] = useState<UniverseView>('bio');
+  const [bankrollAdjustments, setBankrollAdjustments] = useState<BankrollAdjustments>(() =>
+    dbStore.getBankrollAdjustments()
+  );
 
   // Curves are open by default; track only explicitly closed sport curves
   const [closedSportCurves, setClosedSportCurves] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    const syncAdj = () => setBankrollAdjustments(dbStore.getBankrollAdjustments());
+    window.addEventListener(DB_UPDATED_EVENT, syncAdj);
+    window.addEventListener('storage', syncAdj);
+    return () => {
+      window.removeEventListener(DB_UPDATED_EVENT, syncAdj);
+      window.removeEventListener('storage', syncAdj);
+    };
+  }, []);
 
   // Reset curves and return by default to "... EN CHIFFRES" ('bio') on space change
   useEffect(() => {
@@ -127,7 +142,8 @@ export const TipsterUniverse: React.FC<TipsterUniverseProps> = ({
       validOdds.reduce((acc, p) => acc + p.odds, 0) + archivedTotals.oddsSum;
     const totalOddsCount = validOdds.length + archivedTotals.oddsCount;
     const avgOdds = totalOddsCount > 0 ? (totalOddsSum / totalOddsCount).toFixed(2) : '—';
-    const currentBankroll = initialBankrollTotal + profit;
+    const spaceAdjustment = rubrique === 'VIP' ? bankrollAdjustments.VIP : bankrollAdjustments.PUBLIC;
+    const currentBankroll = initialBankrollTotal + spaceAdjustment + profit;
 
     const recentForm = wlPicks
       .slice(0, 10)
@@ -162,7 +178,7 @@ export const TipsterUniverse: React.FC<TipsterUniverseProps> = ({
       streakCount,
       streakIsWin,
     };
-  }, [settledUniversePicks, initialBankrollTotal, archivedTotals]);
+  }, [settledUniversePicks, initialBankrollTotal, archivedTotals, rubrique, bankrollAdjustments]);
 
   // Stats par sport détaillées (Public: Foot, Tennis, Basket uniquement | VIP: Foot, Tennis, Basket + détail US NHL, NFL, MMA, Rugby...)
   const sportsStatsData = useMemo(() => {
@@ -208,7 +224,8 @@ export const TipsterUniverse: React.FC<TipsterUniverseProps> = ({
           ? (validOdds.reduce((acc, p) => acc + p.odds, 0) / validOdds.length).toFixed(2)
           : '—';
 
-      const baseWithArchive = parseFloat((initialSportBk + archSport.profit).toFixed(2));
+      const spaceAdjustment = rubrique === 'VIP' ? bankrollAdjustments.VIP : bankrollAdjustments.PUBLIC;
+      const baseWithArchive = parseFloat((initialSportBk + spaceAdjustment + archSport.profit).toFixed(2));
       const refStartDate =
         chronoSettled.length > 0 && chronoSettled[0].dateTime
           ? new Date(chronoSettled[0].dateTime)
@@ -245,7 +262,7 @@ export const TipsterUniverse: React.FC<TipsterUniverseProps> = ({
         shortLabel: meta.shortLabel,
         emoji: meta.emoji,
         initialBk: initialSportBk,
-        currentBk: initialSportBk + profit,
+        currentBk: initialSportBk + (rubrique === 'VIP' ? bankrollAdjustments.VIP : bankrollAdjustments.PUBLIC) + profit,
         profit,
         count,
         wins,
@@ -257,7 +274,7 @@ export const TipsterUniverse: React.FC<TipsterUniverseProps> = ({
         curvePoints,
       };
     });
-  }, [coreDetailedSports, settledUniversePicks, initialBankrolls, rubrique, archivedTotals]);
+  }, [coreDetailedSports, settledUniversePicks, initialBankrolls, rubrique, archivedTotals, bankrollAdjustments]);
 
   const activeSportData = useMemo(() => {
     if (activeView === 'bio') return null;

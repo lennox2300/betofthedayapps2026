@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Pick, SuperBankerItem, SuperBankerSport } from '../types';
+import { dbStore } from '../utils/db';
+import { DB_UPDATED_EVENT } from '../utils/supabaseSync';
 import {
   formatParisDateTimeFull,
   getSuperBankerSportMeta,
@@ -73,10 +75,27 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
   const [openSeasons, setOpenSeasons] = useState<Record<string, boolean>>({});
   const [selectedMonthBySeason, setSelectedMonthBySeason] = useState<Record<string, string>>({});
   const [selectedSeasonId, setSelectedSeasonId] = useState<string>('');
+  const [superBankerAdjustment, setSuperBankerAdjustment] = useState<number>(
+    () => dbStore.getBankrollAdjustments().SUPER_BANKER || 0
+  );
 
   useEffect(() => {
     setBankrollPeriod('month');
   }, [selectedSport]);
+
+  useEffect(() => {
+    const syncAdj = () => {
+      setSuperBankerAdjustment(dbStore.getBankrollAdjustments().SUPER_BANKER || 0);
+    };
+    window.addEventListener(DB_UPDATED_EVENT, syncAdj);
+    window.addEventListener('betofday:super-banker-updated', syncAdj);
+    window.addEventListener('storage', syncAdj);
+    return () => {
+      window.removeEventListener(DB_UPDATED_EVENT, syncAdj);
+      window.removeEventListener('betofday:super-banker-updated', syncAdj);
+      window.removeEventListener('storage', syncAdj);
+    };
+  }, []);
 
   // Tick live clock & countdown every 20 seconds
   useEffect(() => {
@@ -188,12 +207,12 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
     return list;
   }, [currentMonthSettled.length, archives, currentMonthKey]);
 
-  // Global Super Banker Bankroll (base 8 000 € + cumulative net profit)
+  // Global Super Banker Bankroll (base 8 000 € + ajustement manuel éventuel + cumulative net profit)
   const globalAllStats = useMemo(
     () => computeSuperBankerStats(allSettledItems, archivedExtrasGlobal, 'All'),
     [allSettledItems, archivedExtrasGlobal]
   );
-  const globalBankrollAmount = SUPER_BANKER_INITIAL_BANKROLL + globalAllStats.profit;
+  const globalBankrollAmount = SUPER_BANKER_INITIAL_BANKROLL + superBankerAdjustment + globalAllStats.profit;
 
   // Compact bankroll KPI stats according to active period (month vs global) & sport filter
   const compactStats = useMemo(() => {

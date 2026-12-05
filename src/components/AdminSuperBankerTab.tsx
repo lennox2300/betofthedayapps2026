@@ -59,6 +59,9 @@ export const AdminSuperBankerTab: React.FC<{ onChangeCount?: (activeCount: numbe
   const [items, setItems] = useState<SuperBankerItem[]>(() => dbStore.getSuperBankerItems());
   const [archivesVersion, setArchivesVersion] = useState(0);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [bankrollAdjustment, setBankrollAdjustment] = useState<number>(
+    () => dbStore.getBankrollAdjustments().SUPER_BANKER || 0
+  );
 
   // Form fields (nouveau ticket)
   const [dateTimeLocal, setDateTimeLocal] = useState<string>(() => getLocalDateTimeValue());
@@ -93,6 +96,7 @@ export const AdminSuperBankerTab: React.FC<{ onChangeCount?: (activeCount: numbe
   const refreshItems = () => {
     const next = dbStore.getSuperBankerItems();
     setItems(next);
+    setBankrollAdjustment(dbStore.getBankrollAdjustments().SUPER_BANKER || 0);
     setArchivesVersion((v) => v + 1);
     const activeList = dbStore.getActiveSuperBankers();
     onChangeCount?.(activeList.length);
@@ -131,10 +135,10 @@ export const AdminSuperBankerTab: React.FC<{ onChangeCount?: (activeCount: numbe
     );
     const globalStats = computeSuperBankerStats(settledLive, archivedExtras, 'All');
     return {
-      bankroll: SUPER_BANKER_INITIAL_BANKROLL + globalStats.profit,
+      bankroll: SUPER_BANKER_INITIAL_BANKROLL + bankrollAdjustment + globalStats.profit,
       ...globalStats,
     };
-  }, [items, archivesVersion]);
+  }, [items, archivesVersion, bankrollAdjustment]);
 
   const parsedOdds = parseFloat(oddsInput.replace(',', '.'));
   const parsedStake = parseFloat(stakeInput.replace(',', '.'));

@@ -225,3 +225,10 @@ export interface SuperBankerItem {
   createdAt: string;
 }
 
+export interface BankrollAdjustments {
+  PUBLIC: number;
+  VIP: number;
+  SUPER_BANKER: number;
+}
+
+

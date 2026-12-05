@@ -1,6 +1,7 @@
 import { supabase, supabaseUrl, isSupabaseConfigured } from './supabaseClient';
 import {
   AdsConfig,
+  BankrollAdjustments,
   Broadcast,
   Member,
   NotificationsConfig,
@@ -564,6 +565,16 @@ export async function syncAllFromSupabase(): Promise<boolean> {
           if (localVipOpen) void pushAppConfigToSupabase('vip_open', localVipOpen);
         }
 
+        if (cfgMap.has('bankroll_adjustments')) {
+          localStorage.setItem(
+            'betofday_bankroll_adjustments',
+            JSON.stringify(cfgMap.get('bankroll_adjustments') as BankrollAdjustments)
+          );
+        } else if (isAdmin) {
+          const localBankrollAdj = safeReadLocalObject<BankrollAdjustments>('betofday_bankroll_adjustments');
+          if (localBankrollAdj) void pushAppConfigToSupabase('bankroll_adjustments', localBankrollAdj);
+        }
+
         if (cfgMap.has('contact_email') && typeof cfgMap.get('contact_email') === 'string') {
           localStorage.setItem('betofday_contact_email', cfgMap.get('contact_email'));
         }
@@ -1099,6 +1110,12 @@ export async function forcePushAllLocalToSupabase(): Promise<{ ok: boolean; mess
   const localVipOpen = safeReadLocalObject<VipOpenConfig>('betofday_vip_open');
   if (localVipOpen) {
     await supabase.from('app_configurations').upsert({ key: 'vip_open', value: localVipOpen }, { onConflict: 'key' });
+  }
+  const localBankrollAdj = safeReadLocalObject<BankrollAdjustments>('betofday_bankroll_adjustments');
+  if (localBankrollAdj) {
+    await supabase
+      .from('app_configurations')
+      .upsert({ key: 'bankroll_adjustments', value: localBankrollAdj }, { onConflict: 'key' });
   }
   const localNotif = safeReadLocalObject<NotificationsConfig>('betofday_notifications');
   if (localNotif) {

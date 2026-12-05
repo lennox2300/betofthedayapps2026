@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { dbStore } from '../utils/db';
-import { Pick, SportAgent, Broadcast, Member, VipOpenConfig, SuperBankerItem } from '../types';
+import { Pick, SportAgent, Broadcast, Member, VipOpenConfig, SuperBankerItem, BankrollAdjustments } from '../types';
 import { TipsterUniverse } from './TipsterUniverse';
 import { PicksListView } from './PicksListView';
 import { HistoryPage } from './HistoryPage';
@@ -242,6 +242,7 @@ export default function VisitorView({
   const [superBankers, setSuperBankers] = useState<SuperBankerItem[]>(() => dbStore.getSuperBankerItems());
   const [activeSuperBanker, setActiveSuperBanker] = useState<SuperBankerItem | null>(() => dbStore.getActiveSuperBanker());
   const [vipOpenConfig, setVipOpenConfig] = useState<VipOpenConfig>(() => dbStore.getVipOpenConfig());
+  const [bankrollAdjustments, setBankrollAdjustments] = useState<BankrollAdjustments>(() => dbStore.getBankrollAdjustments());
   const [vipOpenNowTs, setVipOpenNowTs] = useState<number>(() => Date.now());
   const [, setLogosVersion] = useState<number>(0);
 
@@ -342,6 +343,7 @@ export default function VisitorView({
       setVipOpenConfig(dbStore.getVipOpenConfig());
       setSuperBankers(dbStore.getSuperBankerItems());
       setActiveSuperBanker(dbStore.getActiveSuperBanker());
+      setBankrollAdjustments(dbStore.getBankrollAdjustments());
     } catch (e) {
       console.error('Error loading dbStore in VisitorView', e);
     }
@@ -354,6 +356,7 @@ export default function VisitorView({
       setVipOpenNowTs(Date.now());
       setSuperBankers(dbStore.getSuperBankerItems());
       setActiveSuperBanker(dbStore.getActiveSuperBanker());
+      setBankrollAdjustments(dbStore.getBankrollAdjustments());
       initOneSignalIfConfigured();
     };
     const handleLogosUpdated = () => {
@@ -542,11 +545,12 @@ export default function VisitorView({
     });
     const liveProfit = spaceSettled.reduce((acc, p) => acc + getPickProfit(p), 0);
     const allTimeProfit = liveProfit + archivedGlobalSummary.profit;
+    const spaceAdjustment = rubrique === 'VIP' ? bankrollAdjustments.VIP : bankrollAdjustments.PUBLIC;
     return {
-      bankroll: initialCapital + allTimeProfit,
+      bankroll: initialCapital + spaceAdjustment + allTimeProfit,
       profit: allTimeProfit,
     };
-  }, [standardPicks, currentDay.isoDate, rubrique, initialCapital, archivedGlobalSummary.profit]);
+  }, [standardPicks, currentDay.isoDate, rubrique, initialCapital, archivedGlobalSummary.profit, bankrollAdjustments]);
 
   // Filtered picks up to the selected day (mois en cours ou global tout le temps) for KPI stats
   const stats = useMemo(() => {
