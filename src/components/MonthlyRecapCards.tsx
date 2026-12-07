@@ -555,10 +555,10 @@ export const MonthlyRecapCards: React.FC<MonthlyRecapCardsProps> = ({
           {/* Tableau visuel par sport individuel : PROFIT | SUCCÈS | VOL (+ FORME sur Historique uniquement) */}
           <div className="rounded-xl bg-[#09090b] border border-[#27272c] p-2.5 sm:p-3 flex-1 flex flex-col">
             <div
-              className={`grid gap-1.5 items-center pb-2 border-b border-[#27272c] mono text-[9.5px] sm:text-[10px] font-bold text-[#878d97] uppercase tracking-wider shrink-0 ${
+              className={`grid items-center pb-2 border-b border-[#27272c] mono text-[9px] sm:text-[10px] font-bold text-[#878d97] uppercase tracking-wider shrink-0 ${
                 hideSportFormDots
-                  ? 'grid-cols-[minmax(0,1.4fr)_0.9fr_0.7fr_0.5fr]'
-                  : 'grid-cols-[minmax(0,1.35fr)_0.85fr_0.65fr_0.45fr_0.95fr]'
+                  ? 'gap-1.5 grid-cols-[minmax(0,1.4fr)_0.9fr_0.7fr_0.5fr]'
+                  : 'gap-1 sm:gap-2 grid-cols-[30px_60px_40px_24px_minmax(0,1fr)] sm:grid-cols-[0.40fr_0.82fr_0.72fr_0.52fr_1.45fr]'
               }`}
             >
               <span>Sport</span>
@@ -570,21 +570,29 @@ export const MonthlyRecapCards: React.FC<MonthlyRecapCardsProps> = ({
 
             <div className="divide-y divide-[#1d1d21] flex-1 flex flex-col justify-between">
               {sportsRows.map((sp) => {
-                const last5 = sp.recentForm.slice(-5);
+                const last10 = sp.recentForm.slice(-10);
                 return (
                   <div
                     key={sp.sport}
-                    className={`grid gap-1.5 items-center py-2 mono text-[11.5px] sm:text-[12.5px] tabular-nums ${
+                    className={`grid items-center py-2 mono text-[11px] sm:text-[12.5px] tabular-nums ${
                       hideSportFormDots
-                        ? 'grid-cols-[minmax(0,1.4fr)_0.9fr_0.7fr_0.5fr]'
-                        : 'grid-cols-[minmax(0,1.35fr)_0.85fr_0.65fr_0.45fr_0.95fr]'
+                        ? 'gap-1.5 grid-cols-[minmax(0,1.4fr)_0.9fr_0.7fr_0.5fr]'
+                        : 'gap-1 sm:gap-2 grid-cols-[30px_60px_40px_24px_minmax(0,1fr)] sm:grid-cols-[0.40fr_0.82fr_0.72fr_0.52fr_1.45fr]'
                     }`}
                   >
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <span className="text-[14px] leading-none shrink-0">{sp.emoji}</span>
-                      <span className="font-bold text-[#e8edf5] truncate font-sans text-[12px] sm:text-[12.5px]">
-                        {sp.sport}
-                      </span>
+                    <div
+                      title={sp.sport}
+                      aria-label={sp.sport}
+                      className={`flex items-center min-w-0 ${
+                        hideSportFormDots ? 'gap-1.5' : 'justify-start'
+                      }`}
+                    >
+                      <span className="text-[15px] leading-none shrink-0">{sp.emoji}</span>
+                      {hideSportFormDots && (
+                        <span className="font-bold text-[#e8edf5] truncate font-sans text-[12px] sm:text-[12.5px]">
+                          {sp.sport}
+                        </span>
+                      )}
                     </div>
 
                     <span
@@ -611,14 +619,14 @@ export const MonthlyRecapCards: React.FC<MonthlyRecapCardsProps> = ({
                     <span className="text-right font-bold text-[#c3ccdb]">{sp.count}</span>
 
                     {!hideSportFormDots && (
-                      <div className="flex items-center justify-end gap-1">
-                        {Array.from({ length: 5 }).map((_, dotIdx) => {
-                          const item = dotIdx < last5.length ? last5[dotIdx] : null;
+                      <div className="flex items-center justify-end gap-[2px] min-[360px]:gap-[3px] sm:gap-[5px]">
+                        {Array.from({ length: 10 }).map((_, dotIdx) => {
+                          const item = dotIdx < last10.length ? last10[dotIdx] : null;
                           return (
                             <span
                               key={dotIdx}
                               title={item ? (item.won ? 'W' : 'L') : '—'}
-                              className={`w-2 h-2 rounded-full ${
+                              className={`w-[6px] h-[6px] min-[360px]:w-[7px] min-[360px]:h-[7px] sm:w-[9px] sm:h-[9px] rounded-full shrink-0 ${
                                 !item
                                   ? 'bg-[#27272c]'
                                   : item.won

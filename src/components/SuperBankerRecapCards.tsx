@@ -105,7 +105,7 @@ export const SuperBankerRecapCards: React.FC<SuperBankerRecapCardsProps> = ({
       const sp = leftStats.bySport[sKey];
       const wl = sp.wins + sp.losses;
       const winrate = wl > 0 ? Math.round((sp.wins / wl) * 100) : 0;
-      const recentForm = sp.recentOutcomes.slice(-5);
+      const recentForm = sp.recentOutcomes.slice(-10);
       return {
         key: sKey,
         sport: sKey === 'sport_us' ? 'Multisport' : meta.label,
@@ -320,7 +320,7 @@ export const SuperBankerRecapCards: React.FC<SuperBankerRecapCardsProps> = ({
 
           {/* Tableau visuel par sport : Sport | Profit | Succès | Vol | Forme */}
           <div className="rounded-xl bg-[#09090b] border border-[#27272c] p-2.5 sm:p-3 flex-1 flex flex-col">
-            <div className="grid grid-cols-[minmax(0,1.35fr)_0.85fr_0.65fr_0.45fr_0.95fr] gap-1.5 items-center pb-2 border-b border-[#27272c] mono text-[9.5px] sm:text-[10px] font-bold text-[#cbd5e1] uppercase tracking-wider shrink-0">
+            <div className="grid grid-cols-[30px_60px_40px_24px_minmax(0,1fr)] sm:grid-cols-[0.40fr_0.82fr_0.72fr_0.52fr_1.45fr] gap-1 sm:gap-2 items-center pb-2 border-b border-[#27272c] mono text-[9px] sm:text-[10px] font-bold text-[#cbd5e1] uppercase tracking-wider shrink-0">
               <span>Sport</span>
               <span className="text-right">Profit</span>
               <span className="text-right">Succès</span>
@@ -332,17 +332,18 @@ export const SuperBankerRecapCards: React.FC<SuperBankerRecapCardsProps> = ({
               {sportsRows.map((sp) => (
                 <div
                   key={sp.key}
-                  className="grid grid-cols-[minmax(0,1.35fr)_0.85fr_0.65fr_0.45fr_0.95fr] gap-1.5 items-center py-2 mono text-[11.5px] sm:text-[12.5px] tabular-nums"
+                  className="grid grid-cols-[30px_60px_40px_24px_minmax(0,1fr)] sm:grid-cols-[0.40fr_0.82fr_0.72fr_0.52fr_1.45fr] gap-1 sm:gap-2 items-center py-2 mono text-[11px] sm:text-[12.5px] tabular-nums"
                 >
-                  <div className="flex items-center gap-1.5 min-w-0">
+                  <div
+                    title={sp.sport}
+                    aria-label={sp.sport}
+                    className="flex items-center justify-start min-w-0"
+                  >
                     {sp.key === 'sport_us' ? (
                       <UsSportIcon size="sm" title="Multisport" />
                     ) : (
-                      <span className="text-[14px] leading-none shrink-0">{sp.emoji}</span>
+                      <span className="text-[15px] leading-none shrink-0">{sp.emoji}</span>
                     )}
-                    <span className="font-bold text-white truncate font-sans text-[12px] sm:text-[12.5px]">
-                      {sp.sport}
-                    </span>
                   </div>
 
                   <span
@@ -368,15 +369,15 @@ export const SuperBankerRecapCards: React.FC<SuperBankerRecapCardsProps> = ({
 
                   <span className="text-right font-bold text-[#e2e8f0]">{sp.count}</span>
 
-                  <div className="flex items-center justify-end gap-1">
-                    {Array.from({ length: 5 }).map((_, dotIdx) => {
+                  <div className="flex items-center justify-end gap-[2px] min-[360px]:gap-[3px] sm:gap-[5px]">
+                    {Array.from({ length: 10 }).map((_, dotIdx) => {
                       const item =
                         dotIdx < sp.recentForm.length ? sp.recentForm[dotIdx] : null;
                       return (
                         <span
                           key={dotIdx}
                           title={item ? item.outcome : '—'}
-                          className={`w-2 h-2 rounded-full ${
+                          className={`w-[6px] h-[6px] min-[360px]:w-[7px] min-[360px]:h-[7px] sm:w-[9px] sm:h-[9px] rounded-full shrink-0 ${
                             !item
                               ? 'bg-[#27272c]'
                               : item.outcome === 'W'
