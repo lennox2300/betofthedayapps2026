@@ -1,5 +1,5 @@
 // Bet of the Day — Service Worker Network-First
-const CACHE_NAME = 'betofday-static-v2';
+const CACHE_NAME = 'betofday-static-v3';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(self.skipWaiting());

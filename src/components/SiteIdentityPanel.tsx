@@ -339,11 +339,15 @@ export const SiteIdentityPanel: React.FC<SiteIdentityPanelProps> = ({ onOpenPage
             </div>
             <div className="flex items-center gap-3">
               <div className="w-14 h-14 rounded-2xl bg-[#09090b] border border-[#313137] flex items-center justify-center shrink-0 overflow-hidden shadow-md">
-                <img
-                  src={config.mobileAppIconUrl || '/pwa-512x512.png'}
-                  alt="Icône Application Mobile"
-                  className="w-full h-full object-cover"
-                />
+                {config.mobileAppIconUrl ? (
+                  <img
+                    src={config.mobileAppIconUrl}
+                    alt="Icône Application Mobile"
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <ImageIcon size={20} className="text-[#7c8ba3]" />
+                )}
               </div>
               <input
                 ref={mobileAppIconInputRef}
@@ -472,6 +476,9 @@ export const SiteIdentityPanel: React.FC<SiteIdentityPanelProps> = ({ onOpenPage
             </div>
           </div>
         </div>
+        <p className="text-[11px] text-[#9aa7bd] leading-snug">
+          Astuce téléphone : après avoir changé l’icône d’application, désinstallez puis réinstallez le raccourci depuis Chrome pour remplacer l’icône mémorisée par Android.
+        </p>
 
         {/* Liens directs Google Auth à copier */}
         <div className="bg-[#0e0e11] border border-[#27272c] rounded-xl p-3.5 space-y-2.5">

@@ -20,7 +20,7 @@ import {
 } from '../utils/superBankerArchive';
 import {
   compareDateTimesAsc,
-  compareDateTimesDayDescTimeAsc,
+  compareDateTimesDesc,
   formatEuroSigned,
   getLocalDateTimeString,
   parseLocalDateTimeToIso,
@@ -836,9 +836,11 @@ export const AdminSuperBankerTab: React.FC<{ onChangeCount?: (activeCount: numbe
                 const aLive = a.isActive && !isSuperBankerSettled(a);
                 const bLive = b.isActive && !isSuperBankerSettled(b);
                 if (aLive !== bLive) return aLive ? -1 : 1;
-                return aLive
+                const cmp = aLive
                   ? compareDateTimesAsc(a.dateTime, b.dateTime, a.createdAt, b.createdAt)
-                  : compareDateTimesDayDescTimeAsc(a.dateTime, b.dateTime, a.createdAt, b.createdAt);
+                  : compareDateTimesDesc(a.dateTime, b.dateTime, a.createdAt, b.createdAt);
+                if (cmp !== 0) return cmp;
+                return (b.id || '').localeCompare(a.id || '');
               })
               .map((item) => {
               const sMeta = getSuperBankerSportMeta(item.sport);

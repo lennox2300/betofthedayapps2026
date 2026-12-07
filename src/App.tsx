@@ -30,7 +30,23 @@ type AppView = 'visitor' | 'vip' | 'admin' | FooterPageKey;
 
 export default function App() {
   const siteConfig = useSiteConfig();
-  const [showMobileSplash, setShowMobileSplash] = useState<boolean>(false);
+  const [showMobileSplash, setShowMobileSplash] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      const cfg = getSiteConfig();
+      if (!cfg.mobileSplashUrl) return false;
+      const isMobileOrApp =
+        window.innerWidth < 1024 ||
+        window.matchMedia('(display-mode: standalone)').matches ||
+        Boolean((window.navigator as unknown as { standalone?: boolean }).standalone);
+      if (!isMobileOrApp) return false;
+      if (window.sessionStorage.getItem('betofday_splash_seen') === '1') return false;
+      window.sessionStorage.setItem('betofday_splash_seen', '1');
+      return true;
+    } catch {
+      return false;
+    }
+  });
 
   useEffect(() => {
     if (typeof window === 'undefined' || !siteConfig.mobileSplashUrl) return;
@@ -50,7 +66,7 @@ export default function App() {
 
   useEffect(() => {
     if (!showMobileSplash) return;
-    const timer = window.setTimeout(() => setShowMobileSplash(false), 1150);
+    const timer = window.setTimeout(() => setShowMobileSplash(false), 1200);
     return () => window.clearTimeout(timer);
   }, [showMobileSplash]);
 
@@ -1335,7 +1351,7 @@ export default function App() {
       {showMobileSplash && siteConfig.mobileSplashUrl && (
         <div
           onClick={() => setShowMobileSplash(false)}
-          className="fixed inset-0 z-[200] bg-[#09090b] flex items-center justify-center cursor-pointer animate-fadeIn"
+          className="fixed inset-0 z-[200] bg-[#09090b] flex items-center justify-center cursor-pointer"
           aria-label="Chargement de l'application"
         >
           <img

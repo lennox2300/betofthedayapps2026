@@ -29,7 +29,7 @@ import {
 } from '../utils/superBankerArchive';
 import {
   compareDateTimesAsc,
-  compareDateTimesDayDescTimeAsc,
+  compareDateTimesDesc,
   formatEuroSigned,
 } from '../utils/pickDisplay';
 import { SuperBankerRecapCards } from './SuperBankerRecapCards';
@@ -157,14 +157,16 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
 
   const archives = useMemo(() => loadSuperBankerArchives(), [allBankers, nowMs]);
 
-  // All settled Super Banker items sorted newest day first, chronological hour within each day
+  // All settled Super Banker items strictly ordered newest kickoff date & time first
   const allSettledItems = useMemo(
     () =>
       allBankers
         .filter((it) => isSuperBankerSettled(it))
-        .sort((a, b) =>
-          compareDateTimesDayDescTimeAsc(a.dateTime, b.dateTime, a.createdAt, b.createdAt)
-        ),
+        .sort((a, b) => {
+          const cmp = compareDateTimesDesc(a.dateTime, b.dateTime, a.createdAt, b.createdAt);
+          if (cmp !== 0) return cmp;
+          return (b.id || '').localeCompare(a.id || '');
+        }),
     [allBankers]
   );
 

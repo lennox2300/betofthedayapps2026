@@ -329,25 +329,32 @@ export function applyDocumentBranding(config: SiteBrandingConfig) {
     typeof window !== 'undefined' ? resolveSeoRouteFromPath(window.location.pathname) : 'home';
   updateRouteSeoMeta(activeRoute, cleanTitle);
 
-  if (config.faviconUrl) {
-    let iconLink = document.querySelector("link[rel='icon']") as HTMLLinkElement | null;
-    if (!iconLink) {
-      iconLink = document.createElement('link');
+  const effectiveFavicon = config.faviconUrl || config.mobileAppIcon192Url || config.mobileAppIconUrl;
+  if (effectiveFavicon) {
+    const iconLinks = Array.from(document.querySelectorAll("link[rel='icon']")) as HTMLLinkElement[];
+    if (iconLinks.length === 0) {
+      const iconLink = document.createElement('link');
       iconLink.rel = 'icon';
+      iconLink.href = effectiveFavicon;
       document.head.appendChild(iconLink);
+    } else {
+      iconLinks.forEach((linkEl) => {
+        linkEl.removeAttribute('type');
+        linkEl.removeAttribute('sizes');
+        linkEl.href = effectiveFavicon;
+      });
     }
-    iconLink.removeAttribute('type');
-    iconLink.href = config.faviconUrl;
   }
 
-  if (config.mobileAppIconUrl) {
+  const effectiveAppleIcon = config.mobileAppIconUrl || config.faviconUrl;
+  if (effectiveAppleIcon) {
     let appleLink = document.querySelector("link[rel='apple-touch-icon']") as HTMLLinkElement | null;
     if (!appleLink) {
       appleLink = document.createElement('link');
       appleLink.rel = 'apple-touch-icon';
       document.head.appendChild(appleLink);
     }
-    appleLink.href = config.mobileAppIconUrl;
+    appleLink.href = effectiveAppleIcon;
   }
 
   const appleTitleMeta = document.querySelector("meta[name='apple-mobile-web-app-title']") as HTMLMetaElement | null;

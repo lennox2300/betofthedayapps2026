@@ -183,6 +183,18 @@ export function compareDateTimesAsc(
   return getPickTimestamp(aIso, aFallback) - getPickTimestamp(bIso, bFallback);
 }
 
+/** Strict Chronological DESC: newest kickoff date & hour first (e.g. 06 dec 16:00 above 06 dec 01:30 above 05 dec 21:00) */
+export function compareDateTimesDesc(
+  aIso?: string,
+  bIso?: string,
+  aFallback?: string,
+  bFallback?: string
+): number {
+  const diff = getPickTimestamp(bIso, bFallback) - getPickTimestamp(aIso, aFallback);
+  if (diff !== 0) return diff;
+  return getPickTimestamp(bFallback) - getPickTimestamp(aFallback);
+}
+
 /** Multi-day history ordering: latest day first, and within each day chronological hour ASC (18:00 before 20:00) */
 export function compareDateTimesDayDescTimeAsc(
   aIso?: string,
@@ -203,6 +215,13 @@ export function comparePicksChronologicalAsc(
   b: { dateTime?: string }
 ): number {
   return compareDateTimesAsc(a.dateTime, b.dateTime);
+}
+
+export function comparePicksChronologicalDesc(
+  a: { dateTime?: string; createdAt?: string },
+  b: { dateTime?: string; createdAt?: string }
+): number {
+  return compareDateTimesDesc(a.dateTime, b.dateTime, a.createdAt, b.createdAt);
 }
 
 export function comparePicksDayDescTimeAsc(
