@@ -66,6 +66,47 @@ export function formatParisDateTimeFull(isoOrDate?: string | Date | null): strin
   }
 }
 
+export function formatParisDateTimeCompact(isoOrDate?: string | Date | null): string {
+  if (!isoOrDate) return '';
+  const d = typeof isoOrDate === 'string' ? new Date(isoOrDate) : isoOrDate;
+  if (isNaN(d.getTime())) return '';
+  try {
+    const datePart = new Intl.DateTimeFormat('fr-FR', {
+      timeZone: 'Europe/Paris',
+      day: '2-digit',
+      month: '2-digit',
+      year: '2-digit',
+    }).format(d);
+    const timePart = new Intl.DateTimeFormat('fr-FR', {
+      timeZone: 'Europe/Paris',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).format(d);
+    return `${datePart} · ${timePart}`;
+  } catch {
+    return d.toLocaleDateString('fr-FR');
+  }
+}
+
+export function formatParisDayLabel(isoOrDate?: string | Date | null): string {
+  if (!isoOrDate) return '';
+  const d = typeof isoOrDate === 'string' ? new Date(isoOrDate) : isoOrDate;
+  if (isNaN(d.getTime())) return '';
+  try {
+    const raw = new Intl.DateTimeFormat('fr-FR', {
+      timeZone: 'Europe/Paris',
+      weekday: 'short',
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    }).format(d);
+    return raw.charAt(0).toUpperCase() + raw.slice(1);
+  } catch {
+    return d.toLocaleDateString('fr-FR');
+  }
+}
+
 export function formatRemainingTimeShort(expiresAt: string | null, nowMs: number): string | null {
   if (!expiresAt) return null;
   const diff = new Date(expiresAt).getTime() - nowMs;

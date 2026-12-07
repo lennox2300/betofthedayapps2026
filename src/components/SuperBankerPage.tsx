@@ -3,10 +3,13 @@ import { Pick, SuperBankerItem, SuperBankerSport } from '../types';
 import { dbStore } from '../utils/db';
 import { DB_UPDATED_EVENT } from '../utils/supabaseSync';
 import {
+  formatParisDateTimeCompact,
   formatParisDateTimeFull,
+  formatParisDayLabel,
   getSuperBankerSportMeta,
   isSuperBankerAlertActive,
 } from '../utils/superBankerUtils';
+import { getParisDateKey } from './UniverseNewsTab';
 import {
   ArchivedSuperBankerMonth,
   MANAGED_SUPER_BANKER_SPORTS,
@@ -73,6 +76,7 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
   const [isMonthDrawerOpen, setIsMonthDrawerOpen] = useState<boolean>(false);
   const [isPrevMonthDrawerOpen, setIsPrevMonthDrawerOpen] = useState<boolean>(false);
   const [openSeasons, setOpenSeasons] = useState<Record<string, boolean>>({});
+  const [openPcDayKeys, setOpenPcDayKeys] = useState<Record<string, boolean>>({});
   const [selectedMonthBySeason, setSelectedMonthBySeason] = useState<Record<string, string>>({});
   const [selectedSeasonId, setSelectedSeasonId] = useState<string>('');
   const [superBankerAdjustment, setSuperBankerAdjustment] = useState<number>(
@@ -289,14 +293,67 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
     };
   }, [allSettledItems, archivedExtrasGlobal, selectedSport]);
 
-  // 3 derniers tickets réglés du mois en cours
+  // 3 derniers tickets réglés du mois en cours (Tel & Tab inchangés)
   const latestThreeTickets = useMemo(() => scopedSettledItems.slice(0, 3), [scopedSettledItems]);
 
-  // Le reste rangé dans le tiroir "Historique · Mois Année" (au-delà des 3 affichés ci-dessus)
+  // Le reste rangé dans le tiroir "Historique · Mois Année" (Tel & Tab inchangés)
   const overflowTickets = useMemo(() => {
     const shownIds = new Set(latestThreeTickets.map((t) => t.id));
     return scopedSettledItems.filter((t) => !shownIds.has(t.id));
   }, [scopedSettledItems, latestThreeTickets]);
+
+  // Regroupement par journée pour l'affichage en volets + mosaïque sur PC uniquement (lg+)
+  const buildPcDayGroups = (list: SuperBankerItem[]) => {
+    const map = new Map<
+      string,
+      {
+        dayKey: string;
+        dayLabel: string;
+        tickets: SuperBankerItem[];
+        profit: number;
+        totalStake: number;
+        wins: number;
+        losses: number;
+        voids: number;
+      }
+    >();
+    for (const ticket of list) {
+      const refIso = ticket.dateTime || ticket.createdAt;
+      const dayKey = getParisDateKey(refIso) || 'unknown';
+      if (!map.has(dayKey)) {
+        map.set(dayKey, {
+          dayKey,
+          dayLabel: formatParisDayLabel(refIso) || dayKey,
+          tickets: [],
+          profit: 0,
+          totalStake: 0,
+          wins: 0,
+          losses: 0,
+          voids: 0,
+        });
+      }
+      const g = map.get(dayKey)!;
+      g.tickets.push(ticket);
+      g.profit += getSuperBankerProfit(ticket);
+      g.totalStake += getSuperBankerStake(ticket);
+      if (isSuperBankerWon(ticket)) g.wins += 1;
+      else if (isSuperBankerLost(ticket)) g.losses += 1;
+      else if (isSuperBankerVoid(ticket)) g.voids += 1;
+    }
+    return Array.from(map.values()).sort((a, b) => b.dayKey.localeCompare(a.dayKey));
+  };
+
+  const pcDayGroups = useMemo(() => buildPcDayGroups(scopedSettledItems), [scopedSettledItems]);
+  const pcLatestDays = useMemo(() => pcDayGroups.slice(0, 3), [pcDayGroups]);
+  const pcOverflowDays = useMemo(() => pcDayGroups.slice(3), [pcDayGroups]);
+  const pcOverflowCount = useMemo(
+    () => pcOverflowDays.reduce((acc, g) => acc + g.tickets.length, 0),
+    [pcOverflowDays]
+  );
+  const pcPrevMonthDayGroups = useMemo(
+    () => buildPcDayGroups(prevMonthScopedSettled),
+    [prevMonthScopedSettled]
+  );
 
   const currentMonthDrawerStats = useMemo(() => {
     if (archivedCurrentMonth.length > 0 && currentMonthSettled.length === 0) {
@@ -499,6 +556,280 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
             </div>
           </div>
         </div>
+      </div>
+    );
+  };
+
+  // PC ONLY (lg+): Day Volet collapsible -> opens into Mosaic view of bets without Agrandir button
+  const renderPcDayVolet = (
+    group: ReturnType<typeof buildPcDayGroups>[number],
+    scopePrefix: string
+  ) => {
+    const stateKey = `${scopePrefix}:${group.dayKey}`;
+    const isOpen = Boolean(openPcDayKeys[stateKey]);
+    const positive = group.profit > 0;
+    const negative = group.profit < 0;
+    const singleTicket = group.tickets.length === 1 ? group.tickets[0] : null;
+    const uniqueSports = Array.from(
+      new Set(group.tickets.map((t) => normalizeSuperBankerSport(t.sport)))
+    );
+
+    return (
+      <div
+        key={stateKey}
+        className={`rounded-2xl border overflow-hidden transition ${
+          positive
+            ? 'border-[#34d399]/35 bg-[#34d399]/[0.05]'
+            : negative
+            ? 'border-[#f87171]/35 bg-[#f87171]/[0.05]'
+            : 'border-[#27272c] bg-[#151518]'
+        }`}
+      >
+        <button
+          type="button"
+          onClick={() =>
+            setOpenPcDayKeys((prev) => ({ ...prev, [stateKey]: !prev[stateKey] }))
+          }
+          className="w-full px-5 py-3 text-left cursor-pointer hover:bg-white/[0.02] transition"
+        >
+          <div className="grid grid-cols-[minmax(0,1.65fr)_minmax(115px,0.8fr)_minmax(130px,0.85fr)_minmax(88px,0.6fr)_24px] gap-5 items-center">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="text-[#cbd5e1] shrink-0">
+                {isOpen ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
+              </span>
+              <span className="text-[14.5px] font-black text-white whitespace-nowrap shrink-0">
+                {group.dayLabel}
+              </span>
+              <span className="mono text-[10.5px] font-bold text-[#cbd5e1] whitespace-nowrap shrink-0">
+                · {group.tickets.length} ticket{group.tickets.length > 1 ? 's' : ''}
+              </span>
+              <span aria-hidden="true" className="text-[#52525b] shrink-0">·</span>
+              {singleTicket ? (
+                <span className="inline-flex items-center gap-1.5 min-w-0">
+                  {renderSportIcon(singleTicket.sport, 'sm')}
+                  <span className="text-[13px] font-bold text-[#e2e8f0] truncate">
+                    {singleTicket.title || 'Super Banker'}
+                  </span>
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1.5 shrink-0">
+                  {uniqueSports.map((sp) => (
+                    <span key={sp} className="inline-flex items-center">
+                      {renderSportIcon(sp, 'sm')}
+                    </span>
+                  ))}
+                </span>
+              )}
+            </div>
+
+            <div>
+              <small className="block mono text-[9.5px] tracking-wider text-[#cbd5e1] uppercase">
+                PROFIT NET
+              </small>
+              <b
+                className={`mono text-[14.5px] font-extrabold tabular-nums whitespace-nowrap ${
+                  positive
+                    ? 'text-[#34d399]'
+                    : negative
+                    ? 'text-[#f87171]'
+                    : 'text-[#e2e8f0]'
+                }`}
+              >
+                {formatEuroSigned(group.profit)}
+              </b>
+            </div>
+
+            <div>
+              {singleTicket ? (
+                <>
+                  <small className="block mono text-[9.5px] tracking-wider text-[#cbd5e1] uppercase">
+                    COTE · MISE
+                  </small>
+                  <b className="mono text-[13.5px] font-extrabold text-white tabular-nums whitespace-nowrap">
+                    {getSuperBankerOdds(singleTicket) > 0
+                      ? getSuperBankerOdds(singleTicket).toFixed(2)
+                      : '—'}{' '}
+                    <span className="text-[#52525b] font-normal">·</span>{' '}
+                    {getSuperBankerStake(singleTicket) > 0
+                      ? `${getSuperBankerStake(singleTicket).toLocaleString('fr-FR')} €`
+                      : '—'}
+                  </b>
+                </>
+              ) : (
+                <>
+                  <small className="block mono text-[9.5px] tracking-wider text-[#cbd5e1] uppercase">
+                    TOTAL MISÉ
+                  </small>
+                  <b className="mono text-[13.5px] font-extrabold text-white tabular-nums whitespace-nowrap">
+                    {group.totalStake.toLocaleString('fr-FR')} €
+                  </b>
+                </>
+              )}
+            </div>
+
+            <div>
+              <small className="block mono text-[9.5px] tracking-wider text-[#cbd5e1] uppercase">
+                BILAN
+              </small>
+              <b className="text-[13.5px] font-extrabold text-white tabular-nums whitespace-nowrap">
+                {group.wins > 0 || group.losses > 0 ? (
+                  <>
+                    <span>{group.wins}</span>
+                    <span className="text-[#34d399]">W</span>
+                    <span className="text-[#63636b] mx-1">/</span>
+                    <span>{group.losses}</span>
+                    <span className="text-[#f87171]">L</span>
+                  </>
+                ) : (
+                  <span className="text-[#cbd5e1]">{group.voids}V</span>
+                )}
+              </b>
+            </div>
+
+            <div className="text-right text-[#cbd5e1] text-[15px]">
+              {isOpen ? '▴' : '▾'}
+            </div>
+          </div>
+        </button>
+
+        {isOpen && (
+          <div className="px-5 pb-5 pt-3.5 border-t border-white/[0.06]">
+            <div
+              className={
+                group.tickets.length === 1
+                  ? 'grid grid-cols-1 max-w-md mx-auto'
+                  : group.tickets.length === 2
+                  ? 'grid grid-cols-2 gap-4'
+                  : 'grid grid-cols-2 xl:grid-cols-3 gap-4'
+              }
+            >
+              {group.tickets.map((ticket) => {
+                const code = getSuperBankerOutcomeCode(ticket);
+                const outcomeLabel = getSuperBankerOutcomeLabel(ticket);
+                const won = isSuperBankerWon(ticket);
+                const lost = isSuperBankerLost(ticket);
+                const isVoid = isSuperBankerVoid(ticket);
+                const odds = getSuperBankerOdds(ticket);
+                const stake = getSuperBankerStake(ticket);
+                const profit = getSuperBankerProfit(ticket);
+                const isLockedTicket = ticket.imageUrl === '__LOCKED_VIP__';
+
+                return (
+                  <div
+                    key={ticket.id}
+                    className={`rounded-xl bg-[#0e0e11] border p-3.5 flex flex-col gap-2.5 ${
+                      won
+                        ? 'border-[#34d399]/35'
+                        : lost
+                        ? 'border-[#f87171]/35'
+                        : 'border-[#27272c]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2 min-w-0">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        {renderSportIcon(ticket.sport, 'sm')}
+                        <h4 className="text-[13.5px] font-black text-white truncate">
+                          {ticket.title || 'Super Banker'}
+                        </h4>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span className="mono text-[10.5px] font-semibold text-[#cbd5e1] whitespace-nowrap">
+                          {formatParisDateTimeCompact(ticket.dateTime)}
+                        </span>
+                        {ticket.isVip ? (
+                          <VipBadgeIcon size="xs" borderless />
+                        ) : (
+                          <span className="text-[10px] font-black text-white uppercase">
+                            Public
+                          </span>
+                        )}
+                        <OutcomeStatusBadge code={code} variant="pc" title={outcomeLabel} />
+                      </div>
+                    </div>
+
+                    {ticket.imageUrl ? (
+                      isLockedTicket ? (
+                        <div className="relative w-full h-[220px] rounded-xl overflow-hidden bg-[#09090b] border border-[#27272c] flex items-center justify-center">
+                          <div className="w-full h-full bg-gradient-to-br from-[#1d1d24] via-[#121216] to-[#29200b] opacity-85" />
+                          <button
+                            type="button"
+                            onClick={onOpenRegister}
+                            className="absolute inset-0 bg-[#070709]/75 flex flex-col items-center justify-center gap-1 text-center p-2 cursor-pointer"
+                          >
+                            <Lock size={15} className="text-[#fbbf24]" />
+                            <span className="text-[10.5px] font-black text-[#fbbf24] uppercase">
+                              VIP · Débloquer
+                            </span>
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="w-fit max-w-full mx-auto rounded-xl overflow-hidden bg-[#09090b] border border-[#27272c] shadow-[0_6px_18px_rgba(0,0,0,0.4)]">
+                          <img
+                            src={ticket.imageUrl}
+                            alt={ticket.title || 'Ticket Super Banker'}
+                            referrerPolicy="no-referrer"
+                            draggable={false}
+                            onClick={() => setZoomImageUrl(ticket.imageUrl)}
+                            className="block w-auto max-w-full max-h-[380px] object-contain cursor-zoom-in"
+                          />
+                        </div>
+                      )
+                    ) : (
+                      <div className="w-full h-[140px] rounded-xl bg-[#09090b] border border-[#27272c] flex items-center justify-center">
+                        <span className="text-[11px] text-[#9aa7bd]">Sans capture</span>
+                      </div>
+                    )}
+
+                    <div className="mt-auto pt-2 border-t border-[#27272c] flex items-center justify-between gap-2 mono tabular-nums">
+                      <div className="flex items-center gap-2.5 text-[11.5px]">
+                        <span className="inline-flex items-center gap-1 text-[#cbd5e1]">
+                          <CoteLabelIcon />
+                          <strong className="text-white font-black">
+                            {odds > 0 ? odds.toFixed(2) : '—'}
+                          </strong>
+                        </span>
+                        <span className="text-[#52525b]">|</span>
+                        <span className="inline-flex items-center gap-1 text-[#cbd5e1]">
+                          <MiseLabelIcon />
+                          <strong className="text-white font-black">
+                            {stake > 0 ? `${stake.toLocaleString('fr-FR')} €` : '—'}
+                          </strong>
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={`text-[13px] font-black ${
+                            won
+                              ? 'text-emerald-400'
+                              : lost
+                              ? 'text-red-400'
+                              : isVoid
+                              ? 'text-[#e2e8f0]'
+                              : 'text-[#cbd5e1]'
+                          }`}
+                        >
+                          {formatEuroSigned(profit)}
+                        </span>
+                        <span
+                          className={`text-[10px] font-black uppercase ${
+                            won
+                              ? 'text-[#34d399]'
+                              : lost
+                              ? 'text-[#f87171]'
+                              : 'text-[#cbd5e1]'
+                          }`}
+                        >
+                          {outcomeLabel}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </div>
     );
   };
@@ -976,36 +1307,19 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
               return (
                 <section
                   key={ticket.id}
-                  className="rounded-2xl bg-[#151518] border border-[#fbbf24]/50 p-4 sm:p-5 lg:p-4 shadow-[0_8px_28px_rgba(0,0,0,0.35)]"
+                  className="rounded-2xl bg-[#151518] border border-[#fbbf24]/50 p-4 sm:p-5 lg:p-4 lg:w-fit lg:max-w-full lg:mx-auto shadow-[0_8px_28px_rgba(0,0,0,0.35)]"
                 >
-                  <div className="space-y-3.5 lg:space-y-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#27272c] pb-2.5">
-                      <div className="flex flex-wrap items-center gap-2 text-[12px] sm:text-[13px] text-[#e2e8f0] tabular-nums">
-                        <span className="font-black text-[#fbbf24] uppercase tracking-wider">
-                          {isSuperBankerAlertActive(ticket, nowMs)
-                            ? 'Ticket Live · En attente'
-                            : 'Match commencé · En attente'}
-                        </span>
-                        <span aria-hidden="true" className="text-[#52525b]">·</span>
-                        <span className="font-bold text-white inline-flex items-center gap-1">
-                          {renderSportIcon(ticket.sport, 'sm')}
-                          <span>{ticketMeta.label}</span>
-                        </span>
-                        <span aria-hidden="true" className="text-[#52525b]">·</span>
-                        <span>{formatParisDateTimeFull(ticket.dateTime)}</span>
+                  {/* VERSION TÉLÉPHONE & TABLETTE (< lg) : Titre remonté à la place de Ticket Live · En attente, Cote/Mise resserrés vers le haut, sans bouton Agrandir */}
+                  <div className="lg:hidden space-y-2">
+                    <div className="flex items-center justify-between gap-2 border-b border-[#27272c] pb-2 min-w-0">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        {renderSportIcon(ticket.sport, 'sm')}
+                        <h2 className="text-[14.5px] sm:text-[17px] font-black text-[#fbbf24] leading-tight truncate">
+                          {ticket.title || 'Super Banker'}
+                        </h2>
                       </div>
 
                       <div className="flex items-center gap-2 shrink-0">
-                        {!isLockedTicket && ticket.imageUrl && ticket.imageUrl !== '__LOCKED_VIP__' && (
-                          <button
-                            type="button"
-                            onClick={() => setZoomImageUrl(ticket.imageUrl)}
-                            className="min-h-[28px] px-2.5 py-1 rounded-lg bg-[#0e0e11] hover:bg-[#1d1d21] border border-[#313137] text-[#e2e8f0] hover:text-white text-[11px] font-bold inline-flex items-center gap-1 transition cursor-pointer"
-                          >
-                            <ZoomIn size={12} />
-                            <span>Agrandir</span>
-                          </button>
-                        )}
                         {ticket.isVip ? (
                           <VipBadgeIcon size="sm" borderless />
                         ) : (
@@ -1016,28 +1330,30 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
                       </div>
                     </div>
 
-                    {/* Bloc aligné exactement sur la largeur de la capture :
-                        - Téléphone : pleine largeur inchangée
-                        - Tablette (md) : Cote/Mise collée au coin droit de la capture (520px)
-                        - PC (lg) : Cote/Mise recentrée au-dessus de la capture (440px) */}
-                    <div className="w-full md:max-w-[540px] lg:max-w-[520px] mx-auto space-y-3 lg:space-y-2.5">
-                      <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between lg:flex-col lg:items-center lg:text-center gap-2.5 lg:gap-2">
-                        <h2 className="text-[20px] sm:text-[23px] lg:text-[20px] font-black text-white leading-snug">
-                          {ticket.title || 'Super Banker'}
-                        </h2>
+                    <div className="w-full md:max-w-[540px] mx-auto space-y-2">
+                      <div className="flex items-center justify-between gap-2 tabular-nums">
+                        <span className="sm:hidden mono text-[11px] font-semibold text-[#cbd5e1] whitespace-nowrap">
+                          {formatParisDateTimeCompact(ticket.dateTime)}
+                        </span>
+                        <span className="hidden sm:inline text-[12.5px] font-semibold text-[#cbd5e1] whitespace-nowrap">
+                          {formatParisDateTimeFull(ticket.dateTime)}
+                        </span>
 
                         {(ticketOdds > 0 || ticketStake > 0) && (
-                          <div className="flex items-center justify-center gap-3 mono text-[13px] bg-[#0e0e11] border border-[#313137] rounded-xl px-3.5 py-2 shrink-0 tabular-nums">
+                          <div className="flex items-center justify-center gap-2.5 mono text-[11.5px] sm:text-[12.5px] bg-[#0e0e11] border border-[#313137] rounded-lg px-2.5 py-1 shrink-0 tabular-nums">
                             {ticketOdds > 0 && (
-                              <span className="inline-flex items-center gap-1.5 text-[#cbd5e1]">
+                              <span className="inline-flex items-center gap-1 text-[#cbd5e1]">
                                 <CoteLabelIcon />
                                 <strong className="text-[#fbbf24] font-black">
                                   {ticketOdds.toFixed(2)}
                                 </strong>
                               </span>
                             )}
+                            {ticketOdds > 0 && ticketStake > 0 && (
+                              <span className="text-[#52525b]">|</span>
+                            )}
                             {ticketStake > 0 && (
-                              <span className="inline-flex items-center gap-1.5 text-[#cbd5e1]">
+                              <span className="inline-flex items-center gap-1 text-[#cbd5e1]">
                                 <MiseLabelIcon />
                                 <strong className="text-white font-black">
                                   {ticketStake} €
@@ -1058,7 +1374,7 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
                             referrerPolicy="no-referrer"
                             draggable={false}
                             onClick={!isLockedTicket ? () => setZoomImageUrl(ticket.imageUrl) : undefined}
-                            className={`w-full max-h-[640px] md:max-h-[480px] lg:max-h-[460px] object-contain mx-auto transition duration-200 ${
+                            className={`w-full max-h-[640px] md:max-h-[480px] object-contain mx-auto transition duration-200 ${
                               isLockedTicket
                                 ? 'blur-[10px] scale-[1.03] select-none pointer-events-none opacity-65'
                                 : 'cursor-zoom-in'
@@ -1104,6 +1420,148 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
                         )}
                       </div>
                     </div>
+                  </div>
+
+                  {/* VERSION PC (>= lg) : Titre, Cote/Mise, date abrégée et VIP resserrés au plus près au-dessus de la capture */}
+                  <div className="hidden lg:block space-y-2.5">
+                    <div className="flex items-center justify-center gap-3 border-b border-[#27272c] pb-2.5 min-w-0">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        {renderSportIcon(ticket.sport, 'sm')}
+                        <h2 className="text-[14.5px] xl:text-[15.5px] font-black text-[#fbbf24] leading-tight truncate max-w-[230px]">
+                          {ticket.title || 'Super Banker'}
+                        </h2>
+                      </div>
+
+                      <div className="flex items-center gap-2.5 shrink-0 tabular-nums">
+                        {(ticketOdds > 0 || ticketStake > 0) && (
+                          <div className="flex items-center gap-2 mono text-[12px] bg-[#0e0e11] border border-[#313137] rounded-lg px-2.5 py-1">
+                            {ticketOdds > 0 && (
+                              <span className="inline-flex items-center gap-1 text-[#cbd5e1]">
+                                <CoteLabelIcon />
+                                <strong className="text-[#fbbf24] font-black">
+                                  {ticketOdds.toFixed(2)}
+                                </strong>
+                              </span>
+                            )}
+                            {ticketOdds > 0 && ticketStake > 0 && (
+                              <span className="text-[#52525b]">|</span>
+                            )}
+                            {ticketStake > 0 && (
+                              <span className="inline-flex items-center gap-1 text-[#cbd5e1]">
+                                <MiseLabelIcon />
+                                <strong className="text-white font-black">
+                                  {ticketStake} €
+                                </strong>
+                              </span>
+                            )}
+                          </div>
+                        )}
+
+                        <span className="mono text-[11.5px] font-bold text-[#e2e8f0] whitespace-nowrap">
+                          {formatParisDateTimeCompact(ticket.dateTime)}
+                        </span>
+
+                        {ticket.isVip ? (
+                          <VipBadgeIcon size="sm" borderless />
+                        ) : (
+                          <span className="text-[11px] font-black uppercase tracking-wider text-white">
+                            Public
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    {ticket.imageUrl === '__LOCKED_VIP__' ? (
+                      <div className="relative w-full max-w-[380px] mx-auto h-[280px] rounded-xl overflow-hidden bg-[#09090b] border border-[#27272c] flex items-center justify-center">
+                        <div className="w-full h-full bg-gradient-to-br from-[#1d1d24] via-[#111115] to-[#2b2109] opacity-90" />
+                        <div className="absolute inset-0 bg-gradient-to-t from-[#070709]/95 via-[#070709]/75 to-[#070709]/60 flex flex-col items-center justify-center p-5 text-center space-y-3.5">
+                          <div className="w-11 h-11 rounded-full bg-[#fbbf24]/15 border border-[#fbbf24]/45 flex items-center justify-center text-[#fbbf24]">
+                            <Lock size={20} />
+                          </div>
+                          <div className="space-y-1 max-w-sm">
+                            <div className="flex items-center justify-center gap-2">
+                              <VipBadgeIcon size="sm" borderless />
+                              <span className="text-[15px] font-black text-white">
+                                {siteConfig.texts.superBankerLockedTitle}
+                              </span>
+                            </div>
+                            <p className="text-[12.5px] text-[#e2e8f0] leading-relaxed whitespace-pre-line">
+                              {siteConfig.texts.superBankerLockedBody}
+                            </p>
+                          </div>
+                          <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+                            <button
+                              type="button"
+                              onClick={onOpenRegister}
+                              className="min-h-[40px] px-4 py-2 rounded-lg bg-[#fbbf24] hover:bg-[#fcd34d] text-[#111827] text-[12.5px] font-black transition cursor-pointer whitespace-nowrap"
+                            >
+                              {isAuthenticated ? 'Demander l’accès VIP' : 'Débloquer le VIP'}
+                            </button>
+                            {!isAuthenticated && (
+                              <button
+                                type="button"
+                                onClick={onOpenLogin}
+                                className="min-h-[40px] px-4 py-2 rounded-lg bg-[#151518] hover:bg-[#1d1d21] border border-[#313137] text-white text-[12.5px] font-bold transition cursor-pointer whitespace-nowrap"
+                              >
+                                Connexion
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="relative w-fit max-w-full mx-auto rounded-xl overflow-hidden bg-[#09090b] border border-[#27272c] shadow-[0_8px_24px_rgba(0,0,0,0.45)] flex items-center justify-center">
+                        <img
+                          src={ticket.imageUrl}
+                          alt={ticket.title || 'Capture Super Banker'}
+                          referrerPolicy="no-referrer"
+                          draggable={false}
+                          onClick={!isLockedTicket ? () => setZoomImageUrl(ticket.imageUrl) : undefined}
+                          className={`block w-auto max-w-full max-h-[480px] object-contain transition duration-200 ${
+                            isLockedTicket
+                              ? 'blur-[10px] scale-[1.03] select-none pointer-events-none opacity-65'
+                              : 'cursor-zoom-in'
+                          }`}
+                        />
+
+                        {isLockedTicket && (
+                          <div className="absolute inset-0 bg-gradient-to-t from-[#070709]/95 via-[#070709]/75 to-[#070709]/60 flex flex-col items-center justify-center p-5 text-center space-y-3.5">
+                            <div className="w-11 h-11 rounded-full bg-[#fbbf24]/15 border border-[#fbbf24]/45 flex items-center justify-center text-[#fbbf24]">
+                              <Lock size={20} />
+                            </div>
+                            <div className="space-y-1 max-w-sm">
+                              <div className="flex items-center justify-center gap-2">
+                                <VipBadgeIcon size="sm" borderless />
+                                <span className="text-[15px] font-black text-white">
+                                  {siteConfig.texts.superBankerLockedTitle}
+                                </span>
+                              </div>
+                              <p className="text-[12.5px] text-[#e2e8f0] leading-relaxed whitespace-pre-line">
+                                {siteConfig.texts.superBankerLockedBody}
+                              </p>
+                            </div>
+                            <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+                              <button
+                                type="button"
+                                onClick={onOpenRegister}
+                                className="min-h-[40px] px-4 py-2 rounded-lg bg-[#fbbf24] hover:bg-[#fcd34d] text-[#111827] text-[12.5px] font-black transition cursor-pointer whitespace-nowrap"
+                              >
+                                {isAuthenticated ? 'Demander l’accès VIP' : 'Débloquer le VIP'}
+                              </button>
+                              {!isAuthenticated && (
+                                <button
+                                  type="button"
+                                  onClick={onOpenLogin}
+                                  className="min-h-[40px] px-4 py-2 rounded-lg bg-[#151518] hover:bg-[#1d1d21] border border-[#313137] text-white text-[12.5px] font-bold transition cursor-pointer whitespace-nowrap"
+                                >
+                                  Connexion
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </section>
               );
@@ -1207,7 +1665,7 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
         </div>
       </div>
 
-      {/* 5. LES 3 DERNIERS TICKETS RÉGLÉS (uniquement Super Banker, avec badge Gagné / Perdu / Remboursé) */}
+      {/* 5. LES 3 DERNIERS TICKETS RÉGLÉS (uniquement Super Banker, Tel/Tab inchangés, PC en volets + mosaïque) */}
       <section className="space-y-2.5">
         <div className="flex flex-wrap items-baseline justify-between gap-2 px-1">
           <h2 className="text-[15px] sm:text-[17px] font-extrabold text-white">
@@ -1215,7 +1673,7 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
             {selectedSport !== 'All' ? `· ${getSuperBankerSportMeta(selectedSport).label}` : ''}
           </h2>
           {latestThreeTickets.length > 0 && (
-            <span className="mono text-[11px] text-[#cbd5e1] tabular-nums">
+            <span className="lg:hidden mono text-[11px] text-[#cbd5e1] tabular-nums">
               {latestThreeTickets.length} / 3 affichés · {scopedSettledItems.length} réglé
               {scopedSettledItems.length > 1 ? 's' : ''}
             </span>
@@ -1223,7 +1681,12 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
         </div>
 
         {latestThreeTickets.length > 0 && (
-          <div className="space-y-2.5">{latestThreeTickets.map(renderSettledTicketCard)}</div>
+          <>
+            <div className="lg:hidden space-y-2.5">{latestThreeTickets.map(renderSettledTicketCard)}</div>
+            <div className="hidden lg:block space-y-2.5">
+              {pcLatestDays.map((group) => renderPcDayVolet(group, 'recent'))}
+            </div>
+          </>
         )}
       </section>
 
@@ -1251,8 +1714,11 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
                 <h3 className="text-[14px] sm:text-[15.5px] font-extrabold text-white truncate">
                   Historique · {currentMonthLabel}
                 </h3>
-                <span className="mono text-[10px] text-[#cbd5e1] whitespace-nowrap">
+                <span className="lg:hidden mono text-[10px] text-[#cbd5e1] whitespace-nowrap">
                   ({overflowTickets.length} rangé{overflowTickets.length > 1 ? 's' : ''})
+                </span>
+                <span className="hidden lg:inline mono text-[10px] text-[#cbd5e1] whitespace-nowrap">
+                  ({pcOverflowCount} rangé{pcOverflowCount > 1 ? 's' : ''})
                 </span>
               </div>
               <span className="sm:hidden text-[#cbd5e1] text-[14px] shrink-0">
@@ -1325,9 +1791,16 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
           </div>
         </button>
 
-        {isMonthDrawerOpen && overflowTickets.length > 0 && (
+        {isMonthDrawerOpen && (overflowTickets.length > 0 || pcOverflowDays.length > 0) && (
           <div className="px-3.5 pb-4 sm:px-5 sm:pb-5 pt-2.5 space-y-2.5 border-t border-white/[0.06]">
-            <div className="space-y-2.5">{overflowTickets.map(renderSettledTicketCard)}</div>
+            {overflowTickets.length > 0 && (
+              <div className="lg:hidden space-y-2.5">{overflowTickets.map(renderSettledTicketCard)}</div>
+            )}
+            {pcOverflowDays.length > 0 && (
+              <div className="hidden lg:block space-y-2.5">
+                {pcOverflowDays.map((group) => renderPcDayVolet(group, 'month'))}
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -1417,7 +1890,10 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
 
           {isPrevMonthDrawerOpen && prevMonthScopedSettled.length > 0 && (
             <div className="px-3.5 pb-4 sm:px-5 sm:pb-5 pt-2.5 space-y-2.5 border-t border-white/[0.06]">
-              <div className="space-y-2.5">{prevMonthScopedSettled.map(renderSettledTicketCard)}</div>
+              <div className="lg:hidden space-y-2.5">{prevMonthScopedSettled.map(renderSettledTicketCard)}</div>
+              <div className="hidden lg:block space-y-2.5">
+                {pcPrevMonthDayGroups.map((group) => renderPcDayVolet(group, 'prev'))}
+              </div>
             </div>
           )}
         </div>
