@@ -142,6 +142,81 @@ export default async (req: Request): Promise<Response> => {
     return { ok: osRes.ok, data: osData };
   };
 
+  const fetchNotificationStats = async (notifId: string) => {
+    try {
+      await new Promise((r) => setTimeout(r, 450));
+      const statRes = await fetch(
+        `https://api.onesignal.com/notifications/${encodeURIComponent(notifId)}?app_id=${encodeURIComponent(oneSignalAppId)}`,
+        {
+          headers: {
+            Authorization: `Key ${oneSignalRestKey}`,
+          },
+        }
+      );
+      if (!statRes.ok) return null;
+      const s = (await statRes.json().catch(() => null)) as {
+        successful?: number;
+        remaining?: number;
+        failed?: number;
+        errored?: number;
+        recipients?: number;
+      } | null;
+      return s;
+    } catch {
+      return null;
+    }
+  };
+
+  const buildSuccessPayload = async (
+    postData: { id?: string; recipients?: number; errors?: unknown },
+    usedSegment: string
+  ) => {
+    const notifId = typeof postData.id === 'string' && postData.id.trim() ? postData.id.trim() : null;
+    if (!notifId) {
+      return {
+        ok: true,
+        id: null,
+        accepted: false,
+        recipients: typeof postData.recipients === 'number' ? postData.recipients : 0,
+        errors: postData.errors || null,
+        usedSegment,
+        appIdMismatch,
+      };
+    }
+
+    let recipientsCount = typeof postData.recipients === 'number' ? postData.recipients : null;
+    let stats: { successful: number; remaining: number; failed: number; errored: number } | undefined;
+
+    const detail = await fetchNotificationStats(notifId);
+    if (detail) {
+      const successful = typeof detail.successful === 'number' ? detail.successful : 0;
+      const remaining = typeof detail.remaining === 'number' ? detail.remaining : 0;
+      const failed = typeof detail.failed === 'number' ? detail.failed : 0;
+      const errored = typeof detail.errored === 'number' ? detail.errored : 0;
+      stats = { successful, remaining, failed, errored };
+
+      const activeTotal = successful + remaining;
+      if (activeTotal > 0) {
+        recipientsCount = activeTotal;
+      } else if (typeof detail.recipients === 'number') {
+        recipientsCount = detail.recipients;
+      } else if (failed + errored > 0) {
+        recipientsCount = 0;
+      }
+    }
+
+    return {
+      ok: true,
+      id: notifId,
+      accepted: true,
+      recipients: recipientsCount !== null ? recipientsCount : 1,
+      stats,
+      errors: postData.errors || null,
+      usedSegment,
+      appIdMismatch,
+    };
+  };
+
   try {
     // 1. Direct test to a specific browser/device subscription ID if requested
     if (testSubId) {
@@ -156,14 +231,7 @@ export default async (req: Request): Promise<Response> => {
           { status: 502 }
         );
       }
-      return Response.json({
-        ok: true,
-        id: directRes.data.id || null,
-        recipients: typeof directRes.data.recipients === 'number' ? directRes.data.recipients : 0,
-        errors: directRes.data.errors || null,
-        usedSegment: 'direct_device',
-        appIdMismatch,
-      });
+      return Response.json(await buildSuccessPayload(directRes.data, 'direct_device'));
     }
 
     // 2. Broadcast to ALL subscribers reliably across OneSignal segment naming conventions
@@ -180,16 +248,9 @@ export default async (req: Request): Promise<Response> => {
         continue;
       }
       lastData = attempt.data;
-      const count = typeof attempt.data.recipients === 'number' ? attempt.data.recipients : 0;
-      if (count > 0) {
-        return Response.json({
-          ok: true,
-          id: attempt.data.id || null,
-          recipients: count,
-          errors: attempt.data.errors || null,
-          usedSegment: seg,
-          appIdMismatch,
-        });
+      const hasValidId = typeof attempt.data.id === 'string' && attempt.data.id.trim().length > 0;
+      if (hasValidId) {
+        return Response.json(await buildSuccessPayload(attempt.data, seg));
       }
     }
 
@@ -200,14 +261,7 @@ export default async (req: Request): Promise<Response> => {
       );
     }
 
-    return Response.json({
-      ok: true,
-      id: lastData.id || null,
-      recipients: typeof lastData.recipients === 'number' ? lastData.recipients : 0,
-      errors: lastData.errors || null,
-      usedSegment,
-      appIdMismatch,
-    });
+    return Response.json(await buildSuccessPayload(lastData, usedSegment));
   } catch {
     return Response.json({ ok: false, error: 'Erreur réseau lors de l’appel OneSignal.' }, { status: 502 });
   }

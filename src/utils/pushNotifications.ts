@@ -203,9 +203,14 @@ export async function requestBrowserPushPermission(): Promise<'granted' | 'denie
     window.OneSignalDeferred = window.OneSignalDeferred || [];
     window.OneSignalDeferred.push(async (OneSignal: any) => {
       try {
+        const wasOptedIn = Boolean(OneSignal?.User?.PushSubscription?.optedIn);
         await OneSignal.Notifications.requestPermission();
         if (Notification.permission === 'granted') {
           try {
+            if (wasOptedIn && OneSignal.User?.PushSubscription?.optOut) {
+              await OneSignal.User.PushSubscription.optOut();
+              await new Promise((r) => setTimeout(r, 250));
+            }
             await OneSignal.User?.PushSubscription?.optIn?.();
           } catch {
             // ignore
@@ -228,7 +233,15 @@ export async function requestBrowserPushPermission(): Promise<'granted' | 'denie
 
 export interface SendPushResult {
   ok: boolean;
+  id?: string | null;
+  accepted?: boolean;
   recipients?: number;
+  stats?: {
+    successful: number;
+    remaining: number;
+    failed: number;
+    errored: number;
+  };
   errors?: unknown;
   appIdMismatch?: boolean;
   error?: string;
@@ -280,7 +293,15 @@ export async function sendPushNotification(params: {
 
     const data = (await res.json().catch(() => ({}))) as {
       ok?: boolean;
+      id?: string | null;
+      accepted?: boolean;
       recipients?: number;
+      stats?: {
+        successful: number;
+        remaining: number;
+        failed: number;
+        errored: number;
+      };
       errors?: unknown;
       appIdMismatch?: boolean;
       error?: string;
@@ -296,7 +317,10 @@ export async function sendPushNotification(params: {
 
     return {
       ok: true,
+      id: data.id ?? null,
+      accepted: Boolean(data.accepted ?? Boolean(data.id)),
       recipients: data.recipients ?? 0,
+      stats: data.stats,
       errors: data.errors,
       appIdMismatch: data.appIdMismatch,
     };

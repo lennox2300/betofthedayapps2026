@@ -5149,10 +5149,17 @@ const autoAbbreviateTeam = (name: string): string => {
                               url: pushRedirection || '/',
                               testSubscriptionId: devicePushStatus.subscriptionId!,
                             });
-                            if (res.ok && (res.recipients ?? 0) > 0) {
-                              setDevicePushFeedback(
-                                `Test envoyé directement sur cet appareil (${devicePushStatus.subscriptionId!.slice(0, 8)}…) !`
-                              );
+                            if (res.ok && (res.accepted || (res.recipients ?? 0) > 0)) {
+                              const st = res.stats;
+                              if (st && st.failed > 0 && st.successful === 0 && st.remaining === 0) {
+                                setDevicePushFeedback(
+                                  `OneSignal a tenté l'envoi mais le navigateur a refusé/expiré le jeton (échec: ${st.failed}) — cliquez sur « Activer sur cet appareil » pour le régénérer.`
+                                );
+                              } else {
+                                setDevicePushFeedback(
+                                  `Test transmis à cet appareil (${devicePushStatus.subscriptionId!.slice(0, 8)}…) via OneSignal${res.id ? ` [ID: ${res.id.slice(0, 8)}]` : ''} !`
+                                );
+                              }
                             } else if (res.appIdMismatch) {
                               setDevicePushFeedback(
                                 "App ID différent entre Netlify (ONESIGNAL_APP_ID) et le champ ci-dessus — alignez les deux App ID."
@@ -5295,14 +5302,19 @@ const autoAbbreviateTeam = (name: string): string => {
                           setPushSending(false);
                           if (res.ok) {
                             const count = res.recipients ?? 0;
-                            if (count === 0) {
+                            const st = res.stats;
+                            if (!res.accepted && count === 0) {
                               const detail = res.appIdMismatch
                                 ? " ⚠️ L'App ID configuré sur Netlify (ONESIGNAL_APP_ID) est différent de celui enregistré ci-dessus !"
                                 : res.errors
                                   ? ` Détail OneSignal : ${JSON.stringify(res.errors)}`
                                   : '';
                               setPushZeroWarning(
-                                `Requête envoyée à OneSignal, mais 0 appareil abonné actif trouvé.${detail} Cliquez sur « Tester cet appareil » ci-dessus ou vérifiez dans OneSignal → Audience → Subscriptions si cet appareil n'a pas été désabonné après réinstallation.`
+                                `Requête envoyée à OneSignal, mais 0 appareil abonné actif trouvé.${detail} Cliquez sur « Activer sur cet appareil » sur votre téléphone ou PC.`
+                              );
+                            } else if (st && st.failed > 0 && st.successful === 0 && st.remaining === 0) {
+                              setPushZeroWarning(
+                                `Requête envoyée à OneSignal (${st.failed} appareil(s) détecté(s)), mais le jeton navigateur est expiré/révoqué. Cliquez sur « Activer sur cet appareil » puis retestez.`
                               );
                             } else {
                               setPushSuccess(
