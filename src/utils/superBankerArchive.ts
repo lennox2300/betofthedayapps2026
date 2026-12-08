@@ -173,9 +173,7 @@ export function saveSuperBankerArchives(store: SuperBankerArchiveStore): void {
 }
 
 /**
- * Règle d'effacement mensuel Super Banker (chaque 5 du mois) :
- * - Du 5 au 31 d'un mois M : tout mois < M est archivé en chiffres puis effacé.
- * - Du 1er au 4 d'un mois M : tout mois < (M - 1) est purgé (le mois M-1 reste visible jusqu'au 5).
+ * Règle de conservation mensuelle (utilisée par Actualités le 5 du mois) :
  */
 export function getSuperBankerPurgeCutoffMonthKey(now: Date = new Date()): string {
   const day = now.getDate();
@@ -184,6 +182,28 @@ export function getSuperBankerPurgeCutoffMonthKey(now: Date = new Date()): strin
       ? new Date(now.getFullYear(), now.getMonth(), 1, 12, 0, 0, 0)
       : new Date(now.getFullYear(), now.getMonth() - 1, 1, 12, 0, 0, 0);
   return `${ref.getFullYear()}-${String(ref.getMonth() + 1).padStart(2, '0')}`;
+}
+
+/**
+ * Règle de conservation Super Banker (3 mois complets dans Historique) :
+ * Les tickets réglés d'un mois M restent conservés en détail pendant 3 mois après sa fin (M+1, M+2, M+3),
+ * puis sont archivés en chiffres seuls (seules les 2 cartes restent) à l'entrée de M+4.
+ */
+export function getSuperBankerRetentionCutoffMonthKey(now: Date = new Date()): string {
+  const ref = new Date(now.getFullYear(), now.getMonth() - 3, 1, 12, 0, 0, 0);
+  return `${ref.getFullYear()}-${String(ref.getMonth() + 1).padStart(2, '0')}`;
+}
+
+export function getSuperBankerRetentionPurgeDateLabel(monthKey: string): string {
+  const [yStr, mStr] = monthKey.split('-');
+  const year = parseInt(yStr, 10) || new Date().getFullYear();
+  const monthIdx = (parseInt(mStr, 10) || 1) - 1;
+  const purgeDate = new Date(year, monthIdx + 4, 1, 12, 0, 0, 0);
+  return purgeDate.toLocaleDateString('fr-FR', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
 }
 
 export function getSuperBankerNextPurgeDateLabel(monthKey: string): string {
@@ -329,7 +349,7 @@ export function archiveAndPurgeExpiredSuperBankers(
   items: SuperBankerItem[],
   now: Date = new Date()
 ): { keptItems: SuperBankerItem[]; purgedCount: number; changed: boolean } {
-  const cutoffMonthKey = getSuperBankerPurgeCutoffMonthKey(now);
+  const cutoffMonthKey = getSuperBankerRetentionCutoffMonthKey(now);
   const keptItems: SuperBankerItem[] = [];
   const expiredItems: SuperBankerItem[] = [];
 

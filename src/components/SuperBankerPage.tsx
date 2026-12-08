@@ -73,8 +73,8 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
   const [zoomImageUrl, setZoomImageUrl] = useState<string | null>(null);
   const [bankrollPeriod, setBankrollPeriod] = useState<'month' | 'global'>('month');
   const [selectedSport, setSelectedSport] = useState<'All' | SuperBankerSport>('All');
-  const [isMonthDrawerOpen, setIsMonthDrawerOpen] = useState<boolean>(false);
-  const [isPrevMonthDrawerOpen, setIsPrevMonthDrawerOpen] = useState<boolean>(false);
+  const [openMonthDrawers, setOpenMonthDrawers] = useState<Record<string, boolean>>({});
+  const [openWeekKeys, setOpenWeekKeys] = useState<Record<string, boolean>>({});
   const [openSeasons, setOpenSeasons] = useState<Record<string, boolean>>({});
   const [openPcDayKeys, setOpenPcDayKeys] = useState<Record<string, boolean>>({});
   const [selectedMonthBySeason, setSelectedMonthBySeason] = useState<Record<string, string>>({});
@@ -133,17 +133,10 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
   }, [nowMs]);
 
   const currentMonthKey = useMemo(() => getCurrentMonthKey(new Date(nowMs)), [nowMs]);
-  const prevMonthKey = useMemo(() => {
-    const d = new Date(nowMs);
-    const prev = new Date(d.getFullYear(), d.getMonth() - 1, 1, 12, 0, 0, 0);
-    return getCurrentMonthKey(prev);
-  }, [nowMs]);
-  const prevMonthLabel = useMemo(() => {
-    const d = new Date(nowMs);
-    const prev = new Date(d.getFullYear(), d.getMonth() - 1, 1, 12, 0, 0, 0);
-    const raw = prev.toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
-    return raw.charAt(0).toUpperCase() + raw.slice(1);
-  }, [nowMs]);
+  const todayParisKey = useMemo(
+    () => getParisDateKey(new Date(nowMs).toISOString()),
+    [nowMs]
+  );
   const currentMonthLabel = useMemo(() => {
     const d = new Date(nowMs);
     const raw = d.toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
@@ -238,34 +231,13 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
     selectedSport,
   ]);
 
-  // Filtered settled items by selected sport (strictly scoped to currentMonthSettled)
-  const scopedSettledItems = useMemo(() => {
-    if (selectedSport === 'All') return currentMonthSettled;
-    return currentMonthSettled.filter(
+  // Filtered settled items across all non-purged months by selected sport
+  const allScopedSettledItems = useMemo(() => {
+    if (selectedSport === 'All') return allSettledItems;
+    return allSettledItems.filter(
       (it) => normalizeSuperBankerSport(it.sport) === selectedSport
     );
-  }, [currentMonthSettled, selectedSport]);
-
-  // Previous month (M-1) settled tickets still visible from 1st to 4th before 5th auto-purge
-  const prevMonthSettledAll = useMemo(
-    () =>
-      allSettledItems.filter(
-        (it) => getLocalMonthKeyFromIso(it.dateTime || it.createdAt) === prevMonthKey
-      ),
-    [allSettledItems, prevMonthKey]
-  );
-
-  const prevMonthScopedSettled = useMemo(() => {
-    if (selectedSport === 'All') return prevMonthSettledAll;
-    return prevMonthSettledAll.filter(
-      (it) => normalizeSuperBankerSport(it.sport) === selectedSport
-    );
-  }, [prevMonthSettledAll, selectedSport]);
-
-  const prevMonthDrawerStats = useMemo(
-    () => computeSuperBankerStats(prevMonthSettledAll, [], 'All'),
-    [prevMonthSettledAll]
-  );
+  }, [allSettledItems, selectedSport]);
 
   // Dynamique récente (10 derniers résultats réglés chronologiques W / L / V)
   const recentFormSummary = useMemo(() => {
@@ -293,14 +265,29 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
     };
   }, [allSettledItems, archivedExtrasGlobal, selectedSport]);
 
-  // 3 derniers tickets réglés du mois en cours (Tel & Tab inchangés)
-  const latestThreeTickets = useMemo(() => scopedSettledItems.slice(0, 3), [scopedSettledItems]);
+  // Helper d'âge calendaire Europe/Paris (en jours) : < 7j dans "Derniers tickets réglés", >= 7j dans "Historique · Mois"
+  const getParisDayAge = (refIso?: string): number => {
+    const ticketKey = getParisDateKey(refIso);
+    if (!ticketKey || !todayParisKey) return 0;
+    const [ty, tm, td] = todayParisKey.split('-').map((v) => parseInt(v, 10));
+    const [ky, km, kd] = ticketKey.split('-').map((v) => parseInt(v, 10));
+    if (!ty || !tm || !td || !ky || !km || !kd) return 0;
+    const todayUtc = Date.UTC(ty, tm - 1, td);
+    const ticketUtc = Date.UTC(ky, km - 1, kd);
+    return Math.floor((todayUtc - ticketUtc) / 86400000);
+  };
 
-  // Le reste rangé dans le tiroir "Historique · Mois Année" (Tel & Tab inchangés)
-  const overflowTickets = useMemo(() => {
-    const shownIds = new Set(latestThreeTickets.map((t) => t.id));
-    return scopedSettledItems.filter((t) => !shownIds.has(t.id));
-  }, [scopedSettledItems, latestThreeTickets]);
+  // Tickets réglés des 7 derniers jours (1 semaine) -> restent dans "Derniers tickets réglés"
+  const recentWeekTickets = useMemo(
+    () => allScopedSettledItems.filter((t) => getParisDayAge(t.dateTime || t.createdAt) < 7),
+    [allScopedSettledItems, todayParisKey]
+  );
+
+  // Tickets réglés de 7 jours et plus -> rangés par mois puis par semaine dans Archives / Historique (conservés 3 mois)
+  const archivedAgedScopedTickets = useMemo(
+    () => allScopedSettledItems.filter((t) => getParisDayAge(t.dateTime || t.createdAt) >= 7),
+    [allScopedSettledItems, todayParisKey]
+  );
 
   // Regroupement par journée pour l'affichage en volets + mosaïque sur PC uniquement (lg+)
   const buildPcDayGroups = (list: SuperBankerItem[]) => {
@@ -343,30 +330,104 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
     return Array.from(map.values()).sort((a, b) => b.dayKey.localeCompare(a.dayKey));
   };
 
-  const pcDayGroups = useMemo(() => buildPcDayGroups(scopedSettledItems), [scopedSettledItems]);
-  const pcLatestDays = useMemo(() => pcDayGroups.slice(0, 3), [pcDayGroups]);
-  const pcOverflowDays = useMemo(() => pcDayGroups.slice(3), [pcDayGroups]);
-  const pcOverflowCount = useMemo(
-    () => pcOverflowDays.reduce((acc, g) => acc + g.tickets.length, 0),
-    [pcOverflowDays]
-  );
-  const pcPrevMonthDayGroups = useMemo(
-    () => buildPcDayGroups(prevMonthScopedSettled),
-    [prevMonthScopedSettled]
+  const pcRecentDays = useMemo(
+    () => buildPcDayGroups(recentWeekTickets),
+    [recentWeekTickets]
   );
 
-  const currentMonthDrawerStats = useMemo(() => {
-    if (archivedCurrentMonth.length > 0 && currentMonthSettled.length === 0) {
-      return {
-        ...computeSuperBankerStats([], archivedCurrentMonth, 'All'),
-        isPurgedOnly: true,
-      };
+  // Regroupement par mois puis par semaine (Semaine 1..4 + Fin du mois) pour Historique conservé 3 mois
+  const monthlyArchiveDrawers = useMemo(() => {
+    const monthKeysSet = new Set<string>([currentMonthKey]);
+    for (const t of allSettledItems) {
+      const mKey = getLocalMonthKeyFromIso(t.dateTime || t.createdAt);
+      if (mKey && getParisDayAge(t.dateTime || t.createdAt) >= 7) {
+        monthKeysSet.add(mKey);
+      }
     }
-    return {
-      ...computeSuperBankerStats(currentMonthSettled, [], 'All'),
-      isPurgedOnly: false,
-    };
-  }, [archivedCurrentMonth, currentMonthSettled]);
+
+    const sortedMonthKeys = Array.from(monthKeysSet).sort((a, b) => b.localeCompare(a));
+
+    return sortedMonthKeys.map((monthKey) => {
+      const [yStr, mStr] = monthKey.split('-');
+      const year = parseInt(yStr, 10) || new Date(nowMs).getFullYear();
+      const monthIdx = (parseInt(mStr, 10) || 1) - 1;
+      const daysInMonth = new Date(year, monthIdx + 1, 0).getDate();
+      const refDate = new Date(year, monthIdx, 1, 12, 0, 0, 0);
+      const rawMonthLabel = refDate.toLocaleDateString('fr-FR', {
+        month: 'long',
+        year: 'numeric',
+      });
+      const monthLabel = rawMonthLabel.charAt(0).toUpperCase() + rawMonthLabel.slice(1);
+
+      const monthAllSettled = allSettledItems.filter(
+        (it) => getLocalMonthKeyFromIso(it.dateTime || it.createdAt) === monthKey
+      );
+      const monthStats =
+        monthKey === currentMonthKey && monthAllSettled.length === 0 && archivedCurrentMonth.length > 0
+          ? computeSuperBankerStats([], archivedCurrentMonth, 'All')
+          : computeSuperBankerStats(monthAllSettled, [], 'All');
+
+      const monthArchivedScoped = archivedAgedScopedTickets.filter(
+        (it) => getLocalMonthKeyFromIso(it.dateTime || it.createdAt) === monthKey
+      );
+
+      const weekBuckets: Array<{
+        weekKey: string;
+        order: number;
+        title: string;
+        rangeLabel: string;
+        tickets: SuperBankerItem[];
+      }> = [];
+
+      const fmtShort = (dayNum: number) =>
+        `${String(dayNum).padStart(2, '0')}/${String(monthIdx + 1).padStart(2, '0')}`;
+
+      for (let w = 0; w < 5; w++) {
+        const startDay = w * 7 + 1;
+        if (startDay > daysInMonth) break;
+        const endDay = Math.min((w + 1) * 7, daysInMonth);
+        const ticketsInWeek = monthArchivedScoped.filter((t) => {
+          const pKey = getParisDateKey(t.dateTime || t.createdAt);
+          const dayNum = pKey ? parseInt(pKey.split('-')[2] || '0', 10) : 0;
+          return dayNum >= startDay && dayNum <= endDay;
+        });
+        if (ticketsInWeek.length === 0) continue;
+
+        weekBuckets.push({
+          weekKey: w < 4 ? `week-${w + 1}` : 'week-extra',
+          order: w + 1,
+          title: w < 4 ? `Semaine ${w + 1}` : 'Fin du mois',
+          rangeLabel:
+            startDay === endDay ? fmtShort(startDay) : `${fmtShort(startDay)} – ${fmtShort(endDay)}`,
+          tickets: ticketsInWeek,
+        });
+      }
+
+      const weeks = weekBuckets
+        .sort((a, b) => b.order - a.order)
+        .map((wb) => ({
+          ...wb,
+          stats: computeSuperBankerStats(wb.tickets, [], 'All'),
+          dayGroups: buildPcDayGroups(wb.tickets),
+        }));
+
+      return {
+        monthKey,
+        monthLabel,
+        isCurrentMonth: monthKey === currentMonthKey,
+        stats: monthStats,
+        archivedCount: monthArchivedScoped.length,
+        weeks,
+      };
+    });
+  }, [
+    currentMonthKey,
+    allSettledItems,
+    archivedCurrentMonth,
+    archivedAgedScopedTickets,
+    todayParisKey,
+    nowMs,
+  ]);
 
   const seasonGroups = useMemo(
     () => buildSuperBankerSeasonGroups(allSettledItems, archives, new Date(nowMs)),
@@ -763,14 +824,24 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
                           </button>
                         </div>
                       ) : (
-                        <div className="w-fit max-w-full mx-auto rounded-xl overflow-hidden bg-[#09090b] border border-[#27272c] shadow-[0_6px_18px_rgba(0,0,0,0.4)]">
+                        <div
+                          className={
+                            group.tickets.length > 1
+                              ? 'w-full h-[240px] rounded-xl overflow-hidden bg-[#09090b] border border-[#27272c] shadow-[0_6px_18px_rgba(0,0,0,0.4)] flex items-center justify-center'
+                              : 'w-fit max-w-full mx-auto rounded-xl overflow-hidden bg-[#09090b] border border-[#27272c] shadow-[0_6px_18px_rgba(0,0,0,0.4)]'
+                          }
+                        >
                           <img
                             src={ticket.imageUrl}
                             alt={ticket.title || 'Ticket Super Banker'}
                             referrerPolicy="no-referrer"
                             draggable={false}
                             onClick={() => setZoomImageUrl(ticket.imageUrl)}
-                            className="block w-auto max-w-full max-h-[380px] object-contain cursor-zoom-in"
+                            className={
+                              group.tickets.length > 1
+                                ? 'block w-full h-full object-contain cursor-zoom-in'
+                                : 'block w-auto max-w-full max-h-[380px] object-contain cursor-zoom-in'
+                            }
                           />
                         </div>
                       )
@@ -1295,11 +1366,11 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
             className={
               liveBankers.length === 1
                 ? 'grid grid-cols-1 max-w-2xl mx-auto gap-3 lg:gap-4 items-start'
-                : 'grid grid-cols-1 lg:grid-cols-2 gap-3 lg:gap-4 items-start'
+                : 'grid grid-cols-1 lg:grid-cols-2 gap-3 lg:gap-4 items-stretch'
             }
           >
             {liveBankers.map((ticket) => {
-              const ticketMeta = getSuperBankerSportMeta(ticket.sport);
+              const isMultiLive = liveBankers.length > 1;
               const isLockedTicket = Boolean(ticket.isVip && !isVipUser);
               const ticketOdds = getSuperBankerOdds(ticket);
               const ticketStake = getSuperBankerStake(ticket);
@@ -1307,7 +1378,11 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
               return (
                 <section
                   key={ticket.id}
-                  className="rounded-2xl bg-[#151518] border border-[#fbbf24]/50 p-4 sm:p-5 lg:p-4 lg:w-fit lg:max-w-full lg:mx-auto shadow-[0_8px_28px_rgba(0,0,0,0.35)]"
+                  className={`rounded-2xl bg-[#151518] border border-[#fbbf24]/50 p-4 sm:p-5 lg:p-4 shadow-[0_8px_28px_rgba(0,0,0,0.35)] ${
+                    isMultiLive
+                      ? 'lg:w-full lg:h-full lg:flex lg:flex-col'
+                      : 'lg:w-fit lg:max-w-full lg:mx-auto'
+                  }`}
                 >
                   {/* VERSION TÉLÉPHONE & TABLETTE (< lg) : Titre remonté à la place de Ticket Live · En attente, Cote/Mise resserrés vers le haut, sans bouton Agrandir */}
                   <div className="lg:hidden space-y-2">
@@ -1423,8 +1498,8 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
                   </div>
 
                   {/* VERSION PC (>= lg) : Titre, Cote/Mise, date abrégée et VIP resserrés au plus près au-dessus de la capture */}
-                  <div className="hidden lg:block space-y-2.5">
-                    <div className="flex items-center justify-center gap-3 border-b border-[#27272c] pb-2.5 min-w-0">
+                  <div className="hidden lg:flex lg:flex-col lg:h-full gap-2.5">
+                    <div className="flex items-center justify-center gap-3 border-b border-[#27272c] pb-2.5 min-w-0 shrink-0">
                       <div className="flex items-center gap-1.5 min-w-0">
                         {renderSportIcon(ticket.sport, 'sm')}
                         <h2 className="text-[14.5px] xl:text-[15.5px] font-black text-[#fbbf24] leading-tight truncate max-w-[230px]">
@@ -1472,7 +1547,11 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
                     </div>
 
                     {ticket.imageUrl === '__LOCKED_VIP__' ? (
-                      <div className="relative w-full max-w-[380px] mx-auto h-[280px] rounded-xl overflow-hidden bg-[#09090b] border border-[#27272c] flex items-center justify-center">
+                      <div
+                        className={`relative rounded-xl overflow-hidden bg-[#09090b] border border-[#27272c] flex items-center justify-center ${
+                          isMultiLive ? 'w-full h-[270px]' : 'w-full max-w-[380px] mx-auto h-[280px]'
+                        }`}
+                      >
                         <div className="w-full h-full bg-gradient-to-br from-[#1d1d24] via-[#111115] to-[#2b2109] opacity-90" />
                         <div className="absolute inset-0 bg-gradient-to-t from-[#070709]/95 via-[#070709]/75 to-[#070709]/60 flex flex-col items-center justify-center p-5 text-center space-y-3.5">
                           <div className="w-11 h-11 rounded-full bg-[#fbbf24]/15 border border-[#fbbf24]/45 flex items-center justify-center text-[#fbbf24]">
@@ -1510,14 +1589,20 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
                         </div>
                       </div>
                     ) : (
-                      <div className="relative w-fit max-w-full mx-auto rounded-xl overflow-hidden bg-[#09090b] border border-[#27272c] shadow-[0_8px_24px_rgba(0,0,0,0.45)] flex items-center justify-center">
+                      <div
+                        className={`relative rounded-xl overflow-hidden bg-[#09090b] border border-[#27272c] shadow-[0_8px_24px_rgba(0,0,0,0.45)] flex items-center justify-center ${
+                          isMultiLive ? 'w-full h-[270px]' : 'w-fit max-w-full mx-auto'
+                        }`}
+                      >
                         <img
                           src={ticket.imageUrl}
                           alt={ticket.title || 'Capture Super Banker'}
                           referrerPolicy="no-referrer"
                           draggable={false}
                           onClick={!isLockedTicket ? () => setZoomImageUrl(ticket.imageUrl) : undefined}
-                          className={`block w-auto max-w-full max-h-[480px] object-contain transition duration-200 ${
+                          className={`block object-contain transition duration-200 ${
+                            isMultiLive ? 'w-full h-full' : 'w-auto max-w-full max-h-[480px]'
+                          } ${
                             isLockedTicket
                               ? 'blur-[10px] scale-[1.03] select-none pointer-events-none opacity-65'
                               : 'cursor-zoom-in'
@@ -1665,29 +1750,32 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
         </div>
       </div>
 
-      {/* 5. LES 3 DERNIERS TICKETS RÉGLÉS (uniquement Super Banker, Tel/Tab inchangés, PC en volets + mosaïque) */}
+      {/* 5. DERNIERS TICKETS RÉGLÉS (7 derniers jours / 1 semaine — Tel/Tab en tickets, PC en volets + mosaïque) */}
       <section className="space-y-2.5">
         <div className="flex flex-wrap items-baseline justify-between gap-2 px-1">
           <h2 className="text-[15px] sm:text-[17px] font-extrabold text-white">
             Derniers tickets réglés{' '}
             {selectedSport !== 'All' ? `· ${getSuperBankerSportMeta(selectedSport).label}` : ''}
           </h2>
-          {latestThreeTickets.length > 0 && (
+          {recentWeekTickets.length > 0 && (
             <span className="lg:hidden mono text-[11px] text-[#cbd5e1] tabular-nums">
-              {latestThreeTickets.length} / 3 affichés · {scopedSettledItems.length} réglé
-              {scopedSettledItems.length > 1 ? 's' : ''}
+              {recentWeekTickets.length} affiché{recentWeekTickets.length > 1 ? 's' : ''} · 7 derniers jours
             </span>
           )}
         </div>
 
-        {latestThreeTickets.length > 0 && (
+        {recentWeekTickets.length > 0 ? (
           <>
-            <div className="lg:hidden space-y-2.5">{latestThreeTickets.map(renderSettledTicketCard)}</div>
+            <div className="lg:hidden space-y-2.5">{recentWeekTickets.map(renderSettledTicketCard)}</div>
             <div className="hidden lg:block space-y-2.5">
-              {pcLatestDays.map((group) => renderPcDayVolet(group, 'recent'))}
+              {pcRecentDays.map((group) => renderPcDayVolet(group, 'recent'))}
             </div>
           </>
-        )}
+        ) : allScopedSettledItems.length > 0 ? (
+          <div className="rounded-xl bg-[#151518] border border-[#27272c] px-4 py-3 text-[12px] text-[#cbd5e1]">
+            Aucun ticket réglé sur les 7 derniers jours — les anciens tickets sont rangés par semaine dans l’Historique ci-dessous.
+          </div>
+        ) : null}
       </section>
 
       {/* 6. JUSTE EN DESSOUS : LES 2 CARTES (Super Banker · Vue par sport + Bilan du mois) */}
@@ -1698,206 +1786,250 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
         allowGlobalOnLeftCard={true}
       />
 
-      {/* 7. À LA FIN : HISTORIQUE RANGÉ + ARCHIVES SAISONS (Purge auto tous les 5 du mois) */}
-      <div className="rounded-2xl border border-[#27272c] bg-[#151518] overflow-hidden">
-        <button
-          type="button"
-          onClick={() => setIsMonthDrawerOpen((p) => !p)}
-          className="w-full px-3.5 py-3 sm:px-5 sm:py-3.5 text-left cursor-pointer hover:bg-white/[0.02] transition"
-        >
-          <div className="flex flex-col sm:grid sm:grid-cols-[minmax(0,1.4fr)_minmax(100px,0.8fr)_minmax(76px,0.65fr)_minmax(72px,0.65fr)_minmax(86px,0.8fr)_24px] gap-2 sm:gap-5 items-stretch sm:items-center">
-            <div className="flex items-center justify-between sm:justify-start gap-2 min-w-0">
-              <div className="flex items-center gap-2 min-w-0 flex-wrap">
-                <span className="text-[#cbd5e1] shrink-0">
-                  {isMonthDrawerOpen ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
-                </span>
-                <h3 className="text-[14px] sm:text-[15.5px] font-extrabold text-white truncate">
-                  Historique · {currentMonthLabel}
-                </h3>
-                <span className="lg:hidden mono text-[10px] text-[#cbd5e1] whitespace-nowrap">
-                  ({overflowTickets.length} rangé{overflowTickets.length > 1 ? 's' : ''})
-                </span>
-                <span className="hidden lg:inline mono text-[10px] text-[#cbd5e1] whitespace-nowrap">
-                  ({pcOverflowCount} rangé{pcOverflowCount > 1 ? 's' : ''})
-                </span>
-              </div>
-              <span className="sm:hidden text-[#cbd5e1] text-[14px] shrink-0">
-                {isMonthDrawerOpen ? '▴' : '▾'}
-              </span>
+      {/* 7. HISTORIQUE PAR MOIS ET PAR SEMAINE (conservé 3 mois complets avant archivage en 2 cartes) */}
+      <div className="space-y-2.5">
+        {monthlyArchiveDrawers.map((drawer) => {
+          const isDrawerOpen = Boolean(openMonthDrawers[drawer.monthKey]);
+          return (
+            <div
+              key={drawer.monthKey}
+              className="rounded-2xl border border-[#27272c] bg-[#151518] overflow-hidden"
+            >
+              <button
+                type="button"
+                onClick={() =>
+                  setOpenMonthDrawers((prev) => ({
+                    ...prev,
+                    [drawer.monthKey]: !prev[drawer.monthKey],
+                  }))
+                }
+                className="w-full px-3.5 py-3 sm:px-5 sm:py-3.5 text-left cursor-pointer hover:bg-white/[0.02] transition"
+              >
+                <div className="flex flex-col sm:grid sm:grid-cols-[minmax(0,1.4fr)_minmax(100px,0.8fr)_minmax(76px,0.65fr)_minmax(72px,0.65fr)_minmax(86px,0.8fr)_24px] gap-2 sm:gap-5 items-stretch sm:items-center">
+                  <div className="flex items-center justify-between sm:justify-start gap-2 min-w-0">
+                    <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                      <span className="text-[#cbd5e1] shrink-0">
+                        {isDrawerOpen ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
+                      </span>
+                      <h3 className="text-[14px] sm:text-[15.5px] font-extrabold text-white truncate">
+                        Historique · {drawer.monthLabel}
+                      </h3>
+                      <span className="mono text-[10px] text-[#cbd5e1] whitespace-nowrap">
+                        ({drawer.archivedCount} rangé{drawer.archivedCount > 1 ? 's' : ''})
+                      </span>
+                    </div>
+                    <span className="sm:hidden text-[#cbd5e1] text-[14px] shrink-0">
+                      {isDrawerOpen ? '▴' : '▾'}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-3 sm:contents gap-2 pt-1.5 sm:pt-0 border-t sm:border-t-0 border-white/[0.06]">
+                    <div>
+                      <small className="block mono text-[9px] tracking-wider text-[#cbd5e1] uppercase">
+                        PROFIT NET
+                      </small>
+                      <b
+                        className={`mono text-[13px] sm:text-[15px] font-extrabold tabular-nums whitespace-nowrap ${
+                          drawer.stats.total === 0
+                            ? 'text-[#cbd5e1]'
+                            : drawer.stats.profit >= 0
+                            ? 'text-[#34d399]'
+                            : 'text-[#f87171]'
+                        }`}
+                      >
+                        {formatEuroSigned(drawer.stats.profit)}
+                      </b>
+                    </div>
+
+                    <div className="text-center sm:text-left">
+                      <small className="block mono text-[9px] tracking-wider text-[#cbd5e1] uppercase">
+                        RÉUSSITE
+                      </small>
+                      <b className="mono text-[13px] sm:text-[15px] font-extrabold text-white tabular-nums">
+                        {drawer.stats.winrate}%
+                      </b>
+                    </div>
+
+                    <div className="text-right sm:text-left">
+                      <small className="block mono text-[9px] tracking-wider text-[#cbd5e1] uppercase">
+                        ROI
+                      </small>
+                      <b
+                        className={`mono text-[13px] sm:text-[15px] font-extrabold tabular-nums whitespace-nowrap ${
+                          drawer.stats.total === 0
+                            ? 'text-[#cbd5e1]'
+                            : drawer.stats.roi >= 0
+                            ? 'text-[#34d399]'
+                            : 'text-[#f87171]'
+                        }`}
+                      >
+                        {drawer.stats.roi >= 0 ? '+' : ''}
+                        {drawer.stats.roi.toFixed(1)}%
+                      </b>
+                    </div>
+                  </div>
+
+                  <div className="hidden sm:block">
+                    <small className="block mono text-[9.5px] tracking-wider text-[#cbd5e1] uppercase">
+                      W / L
+                    </small>
+                    <b className="text-[14px] font-extrabold text-white tabular-nums whitespace-nowrap">
+                      <span>{drawer.stats.wins}</span>
+                      <span className="text-[#34d399]">W</span>
+                      <span className="text-[#63636b] mx-1">/</span>
+                      <span>{drawer.stats.losses}</span>
+                      <span className="text-[#f87171]">L</span>
+                    </b>
+                  </div>
+
+                  <div className="hidden sm:block text-right text-[#cbd5e1] text-[16px]">
+                    {isDrawerOpen ? '▴' : '▾'}
+                  </div>
+                </div>
+              </button>
+
+              {isDrawerOpen && (
+                <div className="px-3.5 pb-4 sm:px-5 sm:pb-5 pt-2.5 space-y-2.5 border-t border-white/[0.06]">
+                  {drawer.weeks.length === 0 ? (
+                    <div className="rounded-xl bg-[#0e0e11] border border-[#27272c] px-4 py-3 text-center text-[12px] text-[#cbd5e1]">
+                      Les tickets réglés restent affichés dans « Derniers tickets réglés » pendant 7 jours avant d’être rangés ici par semaine.
+                    </div>
+                  ) : (
+                    drawer.weeks.map((week) => {
+                      const weekStateKey = `${drawer.monthKey}:${week.weekKey}`;
+                      const isWeekOpen = Boolean(openWeekKeys[weekStateKey]);
+                      const weekPositive = week.stats.profit > 0;
+                      const weekNegative = week.stats.profit < 0;
+
+                      return (
+                        <div
+                          key={weekStateKey}
+                          className={`rounded-2xl border overflow-hidden transition ${
+                            weekPositive
+                              ? 'border-[#34d399]/35 bg-[#34d399]/[0.05]'
+                              : weekNegative
+                              ? 'border-[#f87171]/35 bg-[#f87171]/[0.05]'
+                              : 'border-[#27272c] bg-[#0e0e11]'
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setOpenWeekKeys((prev) => ({
+                                ...prev,
+                                [weekStateKey]: !prev[weekStateKey],
+                              }))
+                            }
+                            className="w-full px-3.5 py-2.5 sm:px-5 sm:py-3 text-left cursor-pointer hover:bg-white/[0.02] transition"
+                          >
+                            <div className="flex flex-col sm:grid sm:grid-cols-[minmax(0,1.4fr)_minmax(100px,0.8fr)_minmax(76px,0.65fr)_minmax(72px,0.65fr)_minmax(86px,0.8fr)_24px] gap-2 sm:gap-5 items-stretch sm:items-center">
+                              <div className="flex items-center justify-between sm:justify-start gap-2 min-w-0">
+                                <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                                  <span className="text-[#cbd5e1] shrink-0">
+                                    {isWeekOpen ? (
+                                      <ChevronDown size={15} />
+                                    ) : (
+                                      <ChevronRight size={15} />
+                                    )}
+                                  </span>
+                                  <span className="text-[13.5px] sm:text-[14.5px] font-black text-white whitespace-nowrap">
+                                    {week.title}
+                                  </span>
+                                  <span className="mono text-[10.5px] font-semibold text-[#cbd5e1] whitespace-nowrap">
+                                    {week.rangeLabel}
+                                  </span>
+                                  <span className="mono text-[10px] text-[#9aa7bd] whitespace-nowrap">
+                                    · {week.tickets.length} ticket{week.tickets.length > 1 ? 's' : ''}
+                                  </span>
+                                </div>
+                                <span className="sm:hidden text-[#cbd5e1] text-[14px] shrink-0">
+                                  {isWeekOpen ? '▴' : '▾'}
+                                </span>
+                              </div>
+
+                              <div className="grid grid-cols-3 sm:contents gap-2 pt-1.5 sm:pt-0 border-t sm:border-t-0 border-white/[0.06]">
+                                <div>
+                                  <small className="block mono text-[9px] tracking-wider text-[#cbd5e1] uppercase">
+                                    PROFIT NET
+                                  </small>
+                                  <b
+                                    className={`mono text-[13px] sm:text-[14.5px] font-extrabold tabular-nums whitespace-nowrap ${
+                                      weekPositive
+                                        ? 'text-[#34d399]'
+                                        : weekNegative
+                                        ? 'text-[#f87171]'
+                                        : 'text-[#e2e8f0]'
+                                    }`}
+                                  >
+                                    {formatEuroSigned(week.stats.profit)}
+                                  </b>
+                                </div>
+
+                                <div className="text-center sm:text-left">
+                                  <small className="block mono text-[9px] tracking-wider text-[#cbd5e1] uppercase">
+                                    RÉUSSITE
+                                  </small>
+                                  <b className="mono text-[13px] sm:text-[14.5px] font-extrabold text-white tabular-nums">
+                                    {week.stats.winrate}%
+                                  </b>
+                                </div>
+
+                                <div className="text-right sm:text-left">
+                                  <small className="block mono text-[9px] tracking-wider text-[#cbd5e1] uppercase">
+                                    ROI
+                                  </small>
+                                  <b
+                                    className={`mono text-[13px] sm:text-[14.5px] font-extrabold tabular-nums whitespace-nowrap ${
+                                      week.stats.roi >= 0 ? 'text-[#34d399]' : 'text-[#f87171]'
+                                    }`}
+                                  >
+                                    {week.stats.roi >= 0 ? '+' : ''}
+                                    {week.stats.roi.toFixed(1)}%
+                                  </b>
+                                </div>
+                              </div>
+
+                              <div className="hidden sm:block">
+                                <small className="block mono text-[9.5px] tracking-wider text-[#cbd5e1] uppercase">
+                                  W / L
+                                </small>
+                                <b className="text-[13.5px] font-extrabold text-white tabular-nums whitespace-nowrap">
+                                  <span>{week.stats.wins}</span>
+                                  <span className="text-[#34d399]">W</span>
+                                  <span className="text-[#63636b] mx-1">/</span>
+                                  <span>{week.stats.losses}</span>
+                                  <span className="text-[#f87171]">L</span>
+                                </b>
+                              </div>
+
+                              <div className="hidden sm:block text-right text-[#cbd5e1] text-[15px]">
+                                {isWeekOpen ? '▴' : '▾'}
+                              </div>
+                            </div>
+                          </button>
+
+                          {isWeekOpen && (
+                            <div className="px-3.5 pb-4 sm:px-5 sm:pb-5 pt-2.5 space-y-2.5 border-t border-white/[0.06]">
+                              <div className="lg:hidden space-y-2.5">
+                                {week.tickets.map(renderSettledTicketCard)}
+                              </div>
+                              <div className="hidden lg:block space-y-2.5">
+                                {week.dayGroups.map((group) =>
+                                  renderPcDayVolet(group, weekStateKey)
+                                )}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              )}
             </div>
-
-            <div className="grid grid-cols-3 sm:contents gap-2 pt-1.5 sm:pt-0 border-t sm:border-t-0 border-white/[0.06]">
-              <div>
-                <small className="block mono text-[9px] tracking-wider text-[#cbd5e1] uppercase">
-                  PROFIT NET
-                </small>
-                <b
-                  className={`mono text-[13px] sm:text-[15px] font-extrabold tabular-nums whitespace-nowrap ${
-                    currentMonthDrawerStats.total === 0
-                      ? 'text-[#cbd5e1]'
-                      : currentMonthDrawerStats.profit >= 0
-                      ? 'text-[#34d399]'
-                      : 'text-[#f87171]'
-                  }`}
-                >
-                  {formatEuroSigned(currentMonthDrawerStats.profit)}
-                </b>
-              </div>
-
-              <div className="text-center sm:text-left">
-                <small className="block mono text-[9px] tracking-wider text-[#cbd5e1] uppercase">
-                  RÉUSSITE
-                </small>
-                <b className="mono text-[13px] sm:text-[15px] font-extrabold text-white tabular-nums">
-                  {currentMonthDrawerStats.winrate}%
-                </b>
-              </div>
-
-              <div className="text-right sm:text-left">
-                <small className="block mono text-[9px] tracking-wider text-[#cbd5e1] uppercase">
-                  ROI
-                </small>
-                <b
-                  className={`mono text-[13px] sm:text-[15px] font-extrabold tabular-nums whitespace-nowrap ${
-                    currentMonthDrawerStats.total === 0
-                      ? 'text-[#cbd5e1]'
-                      : currentMonthDrawerStats.roi >= 0
-                      ? 'text-[#34d399]'
-                      : 'text-[#f87171]'
-                  }`}
-                >
-                  {currentMonthDrawerStats.roi >= 0 ? '+' : ''}
-                  {currentMonthDrawerStats.roi.toFixed(1)}%
-                </b>
-              </div>
-            </div>
-
-            <div className="hidden sm:block">
-              <small className="block mono text-[9.5px] tracking-wider text-[#cbd5e1] uppercase">
-                W / L
-              </small>
-              <b className="text-[14px] font-extrabold text-white tabular-nums whitespace-nowrap">
-                <span>{currentMonthDrawerStats.wins}</span>
-                <span className="text-[#34d399]">W</span>
-                <span className="text-[#63636b] mx-1">/</span>
-                <span>{currentMonthDrawerStats.losses}</span>
-                <span className="text-[#f87171]">L</span>
-              </b>
-            </div>
-
-            <div className="hidden sm:block text-right text-[#cbd5e1] text-[16px]">
-              {isMonthDrawerOpen ? '▴' : '▾'}
-            </div>
-          </div>
-        </button>
-
-        {isMonthDrawerOpen && (overflowTickets.length > 0 || pcOverflowDays.length > 0) && (
-          <div className="px-3.5 pb-4 sm:px-5 sm:pb-5 pt-2.5 space-y-2.5 border-t border-white/[0.06]">
-            {overflowTickets.length > 0 && (
-              <div className="lg:hidden space-y-2.5">{overflowTickets.map(renderSettledTicketCard)}</div>
-            )}
-            {pcOverflowDays.length > 0 && (
-              <div className="hidden lg:block space-y-2.5">
-                {pcOverflowDays.map((group) => renderPcDayVolet(group, 'month'))}
-              </div>
-            )}
-          </div>
-        )}
+          );
+        })}
       </div>
-
-      {/* VOLET M-1 (visible du 1er au 4 avant purge automatique le 5 du mois suivant) */}
-      {prevMonthSettledAll.length > 0 && (
-        <div className="rounded-2xl border border-[#27272c] bg-[#151518] overflow-hidden">
-          <button
-            type="button"
-            onClick={() => setIsPrevMonthDrawerOpen((p) => !p)}
-            className="w-full px-3.5 py-3 sm:px-5 sm:py-3.5 text-left cursor-pointer hover:bg-white/[0.02] transition"
-          >
-            <div className="flex flex-col sm:grid sm:grid-cols-[minmax(0,1.4fr)_minmax(100px,0.8fr)_minmax(76px,0.65fr)_minmax(72px,0.65fr)_minmax(86px,0.8fr)_24px] gap-2 sm:gap-5 items-stretch sm:items-center">
-              <div className="flex items-center justify-between sm:justify-start gap-2 min-w-0">
-                <div className="flex items-center gap-2 min-w-0 flex-wrap">
-                  <span className="text-[#cbd5e1] shrink-0">
-                    {isPrevMonthDrawerOpen ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
-                  </span>
-                  <h3 className="text-[14px] sm:text-[15.5px] font-extrabold text-white truncate">
-                    Historique · {prevMonthLabel}
-                  </h3>
-                  <span className="mono text-[10px] text-[#cbd5e1] whitespace-nowrap">
-                    ({prevMonthScopedSettled.length} ticket{prevMonthScopedSettled.length > 1 ? 's' : ''})
-                  </span>
-                </div>
-                <span className="sm:hidden text-[#cbd5e1] text-[14px] shrink-0">
-                  {isPrevMonthDrawerOpen ? '▴' : '▾'}
-                </span>
-              </div>
-
-              <div className="grid grid-cols-3 sm:contents gap-2 pt-1.5 sm:pt-0 border-t sm:border-t-0 border-white/[0.06]">
-                <div>
-                  <small className="block mono text-[9px] tracking-wider text-[#cbd5e1] uppercase">
-                    PROFIT NET
-                  </small>
-                  <b
-                    className={`mono text-[13px] sm:text-[15px] font-extrabold tabular-nums whitespace-nowrap ${
-                      prevMonthDrawerStats.profit >= 0 ? 'text-[#34d399]' : 'text-[#f87171]'
-                    }`}
-                  >
-                    {formatEuroSigned(prevMonthDrawerStats.profit)}
-                  </b>
-                </div>
-
-                <div className="text-center sm:text-left">
-                  <small className="block mono text-[9px] tracking-wider text-[#cbd5e1] uppercase">
-                    RÉUSSITE
-                  </small>
-                  <b className="mono text-[13px] sm:text-[15px] font-extrabold text-white tabular-nums">
-                    {prevMonthDrawerStats.winrate}%
-                  </b>
-                </div>
-
-                <div className="text-right sm:text-left">
-                  <small className="block mono text-[9px] tracking-wider text-[#cbd5e1] uppercase">
-                    ROI
-                  </small>
-                  <b
-                    className={`mono text-[13px] sm:text-[15px] font-extrabold tabular-nums whitespace-nowrap ${
-                      prevMonthDrawerStats.roi >= 0 ? 'text-[#34d399]' : 'text-[#f87171]'
-                    }`}
-                  >
-                    {prevMonthDrawerStats.roi >= 0 ? '+' : ''}
-                    {prevMonthDrawerStats.roi.toFixed(1)}%
-                  </b>
-                </div>
-              </div>
-
-              <div className="hidden sm:block">
-                <small className="block mono text-[9.5px] tracking-wider text-[#cbd5e1] uppercase">
-                  W / L
-                </small>
-                <b className="text-[14px] font-extrabold text-white tabular-nums whitespace-nowrap">
-                  <span>{prevMonthDrawerStats.wins}</span>
-                  <span className="text-[#34d399]">W</span>
-                  <span className="text-[#63636b] mx-1">/</span>
-                  <span>{prevMonthDrawerStats.losses}</span>
-                  <span className="text-[#f87171]">L</span>
-                </b>
-              </div>
-
-              <div className="hidden sm:block text-right text-[#cbd5e1] text-[16px]">
-                {isPrevMonthDrawerOpen ? '▴' : '▾'}
-              </div>
-            </div>
-          </button>
-
-          {isPrevMonthDrawerOpen && prevMonthScopedSettled.length > 0 && (
-            <div className="px-3.5 pb-4 sm:px-5 sm:pb-5 pt-2.5 space-y-2.5 border-t border-white/[0.06]">
-              <div className="lg:hidden space-y-2.5">{prevMonthScopedSettled.map(renderSettledTicketCard)}</div>
-              <div className="hidden lg:block space-y-2.5">
-                {pcPrevMonthDayGroups.map((group) => renderPcDayVolet(group, 'prev'))}
-              </div>
-            </div>
-          )}
-        </div>
-      )}
 
       {/* ARCHIVES PAR SAISON (12 mois en chiffres + les 2 cartes sans courbes) */}
       <div className="space-y-2.5 pt-1">

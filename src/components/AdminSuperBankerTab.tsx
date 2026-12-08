@@ -11,7 +11,7 @@ import {
   SUPER_BANKER_INITIAL_BANKROLL,
   computeSuperBankerStats,
   getCurrentMonthKey,
-  getSuperBankerNextPurgeDateLabel,
+  getSuperBankerRetentionPurgeDateLabel,
   getSuperBankerOdds,
   getSuperBankerProfit,
   getSuperBankerStake,
@@ -429,7 +429,7 @@ export const AdminSuperBankerTab: React.FC<{ onChangeCount?: (activeCount: numbe
     });
   };
 
-  const currentMonthPurgeLabel = getSuperBankerNextPurgeDateLabel(getCurrentMonthKey());
+  const currentMonthPurgeLabel = getSuperBankerRetentionPurgeDateLabel(getCurrentMonthKey());
 
   return (
     <div className="space-y-5">
@@ -458,7 +458,7 @@ export const AdminSuperBankerTab: React.FC<{ onChangeCount?: (activeCount: numbe
                   « {activeItem.title} » · Affiché en continu jusqu'à validation ou suppression
                 </>
               ) : (
-                'Aucun ticket live actif — la page affiche la bankroll Super Banker, les 3 derniers tickets réglés et les 2 bilans.'
+                'Aucun ticket live actif — la page affiche la bankroll Super Banker, les tickets réglés (7j) et les 2 bilans.'
               )}
             </p>
           </div>
@@ -521,10 +521,10 @@ export const AdminSuperBankerTab: React.FC<{ onChangeCount?: (activeCount: numbe
           </div>
           <div className="rounded-lg bg-[#0e0e11] border border-[#27272c] px-3 py-2 col-span-2 sm:col-span-1">
             <span className="block mono text-[9.5px] text-[#878d97] uppercase font-bold">
-              Purge auto le 5
+              Conservation 3 mois
             </span>
             <span className="block text-[11px] font-bold text-[#cbd5e1] mt-0.5 truncate">
-              {currentMonthPurgeLabel}
+              Jusqu'au {currentMonthPurgeLabel}
             </span>
           </div>
         </div>
