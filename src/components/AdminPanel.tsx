@@ -371,7 +371,6 @@ export default function AdminPanel({ sessionUser, onLogout, onSelectPage }: Admi
   const [pushTitle, setPushTitle] = useState('🚨 PRONOSTIC DISPONIBLE !');
   const [pushMessage, setPushMessage] = useState("Nouveau pari VIP publié à l'instant. Connectez-vous vite pour ne rien rater !");
   const [pushRedirection, setPushRedirection] = useState('/vip');
-  const [pushTarget, setPushTarget] = useState<'all' | 'vip' | 'free'>('all');
   const [pushSending, setPushSending] = useState(false);
   const [pushSuccess, setPushSuccess] = useState<string | null>(null);
   const [pushZeroWarning, setPushZeroWarning] = useState<string | null>(null);
@@ -5128,7 +5127,7 @@ const autoAbbreviateTeam = (name: string): string => {
                         <p className="text-[10.5px] font-mono text-[#f7c600]">{devicePushFeedback}</p>
                       )}
                     </div>
-                    <div className="flex items-center gap-2 shrink-0">
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
                       <button
                         type="button"
                         onClick={() => void refreshDevicePushStatus()}
@@ -5136,6 +5135,40 @@ const autoAbbreviateTeam = (name: string): string => {
                       >
                         Actualiser
                       </button>
+                      {devicePushStatus?.optedIn && devicePushStatus.subscriptionId && (
+                        <button
+                          type="button"
+                          disabled={pushSending}
+                          onClick={async () => {
+                            setDevicePushFeedback(null);
+                            const res = await sendPushNotification({
+                              title: pushTitle.trim() || '🔔 Test Bet of the Day',
+                              message:
+                                pushMessage.trim() ||
+                                'Test réussi : votre appareil reçoit bien les alertes en direct.',
+                              url: pushRedirection || '/',
+                              testSubscriptionId: devicePushStatus.subscriptionId!,
+                            });
+                            if (res.ok && (res.recipients ?? 0) > 0) {
+                              setDevicePushFeedback(
+                                `Test envoyé directement sur cet appareil (${devicePushStatus.subscriptionId!.slice(0, 8)}…) !`
+                              );
+                            } else if (res.appIdMismatch) {
+                              setDevicePushFeedback(
+                                "App ID différent entre Netlify (ONESIGNAL_APP_ID) et le champ ci-dessus — alignez les deux App ID."
+                              );
+                            } else {
+                              setDevicePushFeedback(
+                                res.error ||
+                                  `OneSignal n'a pas pu joindre cet ID (${res.errors ? JSON.stringify(res.errors) : '0 destinataire'}) — cliquez sur « Activer sur cet appareil ».`
+                              );
+                            }
+                          }}
+                          className="px-3 py-2 rounded bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-300 text-[10.5px] font-mono font-bold cursor-pointer"
+                        >
+                          Tester cet appareil
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={async () => {
@@ -5232,18 +5265,15 @@ const autoAbbreviateTeam = (name: string): string => {
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div>
-                      <label className="block text-[10px] text-gray-400 uppercase tracking-wider mb-1 font-mono">Segment de ciblage d'audience :</label>
-                      <select
-                        value={pushTarget}
-                        onChange={(e) => setPushTarget(e.target.value as any)}
-                        className="w-full text-xs bg-black border border-[#222] rounded px-3 py-2 text-white focus:outline-none focus:border-[#f7c600] font-mono cursor-pointer"
-                      >
-                        <option value="all">Tous les abonnés inscrits (Par défaut)</option>
-                        <option value="vip">Abonnés VIP uniquement (Actifs)</option>
-                        <option value="free">Membres temporaires / Gratuits uniquement</option>
-                      </select>
+                      <span className="block text-[10px] text-gray-400 uppercase tracking-wider mb-1 font-mono">
+                        Audience ciblée :
+                      </span>
+                      <div className="w-full text-xs bg-black border border-[#222] rounded px-3 py-2 text-emerald-400 font-mono font-bold flex items-center gap-2">
+                        <span>●</span>
+                        <span>Tous les abonnés inscrits (Téléphones &amp; PC)</span>
+                      </div>
                       <span className="block text-[9.5px] text-gray-500 font-mono mt-1">
-                        Astuce : pour tester l'envoi sur votre téléphone, utilisez « Tous les abonnés inscrits ».
+                        Toutes les alertes (manuelles et automatiques) sont envoyées à tous les appareils abonnés.
                       </span>
                     </div>
 
@@ -5260,14 +5290,19 @@ const autoAbbreviateTeam = (name: string): string => {
                             title: pushTitle,
                             message: pushMessage,
                             url: pushRedirection,
-                            segment: pushTarget,
+                            segment: 'all',
                           });
                           setPushSending(false);
                           if (res.ok) {
                             const count = res.recipients ?? 0;
                             if (count === 0) {
+                              const detail = res.appIdMismatch
+                                ? " ⚠️ L'App ID configuré sur Netlify (ONESIGNAL_APP_ID) est différent de celui enregistré ci-dessus !"
+                                : res.errors
+                                  ? ` Détail OneSignal : ${JSON.stringify(res.errors)}`
+                                  : '';
                               setPushZeroWarning(
-                                "Requête envoyée à OneSignal, mais 0 appareil abonné trouvé. Vérifiez : 1) que votre App ID est bien enregistré ci-dessus, 2) que vous avez cliqué sur « Activer sur cet appareil » (ou la cloche) sur votre téléphone, et 3) sur iPhone, que le site est ouvert depuis l'écran d'accueil."
+                                `Requête envoyée à OneSignal, mais 0 appareil abonné actif trouvé.${detail} Cliquez sur « Tester cet appareil » ci-dessus ou vérifiez dans OneSignal → Audience → Subscriptions si cet appareil n'a pas été désabonné après réinstallation.`
                               );
                             } else {
                               setPushSuccess(

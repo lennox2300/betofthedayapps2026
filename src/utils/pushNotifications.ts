@@ -230,6 +230,7 @@ export interface SendPushResult {
   ok: boolean;
   recipients?: number;
   errors?: unknown;
+  appIdMismatch?: boolean;
   error?: string;
 }
 
@@ -238,6 +239,7 @@ export async function sendPushNotification(params: {
   message: string;
   url?: string;
   segment?: 'all' | 'vip' | 'free';
+  testSubscriptionId?: string;
 }): Promise<SendPushResult> {
   const cfg = dbStore.getNotificationsConfig();
   if (!cfg.enabled) {
@@ -270,8 +272,9 @@ export async function sendPushNotification(params: {
         title: params.title,
         message: params.message,
         url: params.url || '/',
-        segment: params.segment || 'all',
+        segment: 'all',
         appId: getResolvedOneSignalAppId(),
+        testSubscriptionId: params.testSubscriptionId,
       }),
     });
 
@@ -279,17 +282,24 @@ export async function sendPushNotification(params: {
       ok?: boolean;
       recipients?: number;
       errors?: unknown;
+      appIdMismatch?: boolean;
       error?: string;
     };
 
     if (!res.ok || !data.ok) {
       return {
         ok: false,
+        appIdMismatch: data.appIdMismatch,
         error: data.error || 'Échec de l’envoi de la notification Push.',
       };
     }
 
-    return { ok: true, recipients: data.recipients ?? 0, errors: data.errors };
+    return {
+      ok: true,
+      recipients: data.recipients ?? 0,
+      errors: data.errors,
+      appIdMismatch: data.appIdMismatch,
+    };
   } catch {
     return { ok: false, error: 'Impossible de joindre le service d’envoi Push.' };
   }
@@ -318,7 +328,7 @@ export function triggerAutoPushForPick(pick: Pick, agent?: SportAgent): void {
       title: '👑 Nouveau Pronostic VIP',
       message: msg,
       url: '/',
-      segment: 'vip',
+      segment: 'all',
     });
   }
 }
@@ -333,7 +343,7 @@ export function triggerAutoPushForBroadcast(broadcast: Broadcast): void {
     title: `📢 ${broadcast.title}`,
     message: msg,
     url: '/',
-    segment: broadcast.isPublic ? 'all' : 'vip',
+    segment: 'all',
   });
 }
 
@@ -342,9 +352,9 @@ export function triggerAutoPushForSuperBanker(item: SuperBankerItem): void {
   if (!cfg.enabled || !cfg.oneSignal?.isProduction || !cfg.automatic.onNewVipPick) return;
 
   void sendPushNotification({
-    title: '⚡ Nouveau Ticket VIP',
+    title: item.isVip ? '⚡ Nouveau Ticket Super Banker VIP' : '⚡ Nouveau Ticket Super Banker',
     message: `${item.title}${item.odds ? ` — Cote ${item.odds}` : ''}`,
     url: '/',
-    segment: item.isVip ? 'vip' : 'all',
+    segment: 'all',
   });
 }
