@@ -5149,17 +5149,20 @@ const autoAbbreviateTeam = (name: string): string => {
                               url: pushRedirection || '/',
                               testSubscriptionId: devicePushStatus.subscriptionId!,
                             });
-                            if (res.ok && (res.accepted || (res.recipients ?? 0) > 0)) {
-                              const st = res.stats;
-                              if (st && st.failed > 0 && st.successful === 0 && st.remaining === 0) {
-                                setDevicePushFeedback(
-                                  `OneSignal a tenté l'envoi mais le navigateur a refusé/expiré le jeton (échec: ${st.failed}) — cliquez sur « Activer sur cet appareil » pour le régénérer.`
-                                );
-                              } else {
-                                setDevicePushFeedback(
-                                  `Test transmis à cet appareil (${devicePushStatus.subscriptionId!.slice(0, 8)}…) via OneSignal${res.id ? ` [ID: ${res.id.slice(0, 8)}]` : ''} !`
-                                );
-                              }
+                            const st = res.stats;
+                            const delivered = st ? st.successful + st.remaining : (res.recipients ?? 0);
+                            if (res.ok && st && st.failed > 0 && st.successful === 0 && st.remaining === 0) {
+                              setDevicePushFeedback(
+                                `OneSignal a tenté l'envoi mais le navigateur a refusé/expiré le jeton (échec: ${st.failed}) — cliquez sur « Activer sur cet appareil » pour le régénérer.`
+                              );
+                            } else if (res.ok && (delivered > 0 || (res.accepted && (res.recipients ?? 0) > 0))) {
+                              setDevicePushFeedback(
+                                `Test transmis à cet appareil (${devicePushStatus.subscriptionId!.slice(0, 8)}…) via OneSignal${res.id ? ` [ID: ${res.id.slice(0, 8)}]` : ''} — ${st ? `${st.successful} livré(s), ${st.remaining} en attente, ${st.failed} échec` : `${res.recipients ?? 1} destinataire`} !`
+                              );
+                            } else if (res.ok && res.accepted) {
+                              setDevicePushFeedback(
+                                `Requête acceptée par OneSignal [ID: ${res.id?.slice(0, 8) || '?'}], mais 0 livraison confirmée pour cet ID — cliquez sur « Activer sur cet appareil » puis réessayez.`
+                              );
                             } else if (res.appIdMismatch) {
                               setDevicePushFeedback(
                                 "App ID différent entre Netlify (ONESIGNAL_APP_ID) et le champ ci-dessus — alignez les deux App ID."
@@ -5303,22 +5306,30 @@ const autoAbbreviateTeam = (name: string): string => {
                           if (res.ok) {
                             const count = res.recipients ?? 0;
                             const st = res.stats;
-                            if (!res.accepted && count === 0) {
+                            const delivered = st ? st.successful + st.remaining : count;
+                            const totalInfo =
+                              typeof res.totalSubscribed === 'number'
+                                ? ` · ${res.totalSubscribed} appareil${res.totalSubscribed > 1 ? 's' : ''} abonné${res.totalSubscribed > 1 ? 's' : ''} dans OneSignal`
+                                : '';
+                            if (st && st.failed > 0 && st.successful === 0 && st.remaining === 0) {
+                              setPushZeroWarning(
+                                `Requête envoyée à OneSignal (${st.failed} appareil(s) ciblé(s)), mais le jeton navigateur est expiré/révoqué. Cliquez sur « Activer sur cet appareil » sur votre téléphone ou PC puis réessayez.${totalInfo}`
+                              );
+                            } else if (delivered === 0 && count === 0) {
                               const detail = res.appIdMismatch
                                 ? " ⚠️ L'App ID configuré sur Netlify (ONESIGNAL_APP_ID) est différent de celui enregistré ci-dessus !"
                                 : res.errors
                                   ? ` Détail OneSignal : ${JSON.stringify(res.errors)}`
                                   : '';
                               setPushZeroWarning(
-                                `Requête envoyée à OneSignal, mais 0 appareil abonné actif trouvé.${detail} Cliquez sur « Activer sur cet appareil » sur votre téléphone ou PC.`
-                              );
-                            } else if (st && st.failed > 0 && st.successful === 0 && st.remaining === 0) {
-                              setPushZeroWarning(
-                                `Requête envoyée à OneSignal (${st.failed} appareil(s) détecté(s)), mais le jeton navigateur est expiré/révoqué. Cliquez sur « Activer sur cet appareil » puis retestez.`
+                                `Requête acceptée par OneSignal, mais 0 livraison active détectée${totalInfo ? ` (${totalInfo.replace(/^ · /, '')})` : ''}.${detail} Sur votre téléphone, ouvrez le site (sur iPhone depuis l'écran d'accueil) et cliquez sur la cloche 🔔 en bas à droite pour réactiver l'alerte.`
                               );
                             } else {
+                              const statDetail = st
+                                ? `${st.successful} livré${st.successful > 1 ? 's' : ''}${st.remaining > 0 ? `, ${st.remaining} en file` : ''}${st.failed > 0 ? `, ${st.failed} échec` : ''}`
+                                : `${count} destinataire${count > 1 ? 's' : ''}`;
                               setPushSuccess(
-                                `Succès : Notification Push « ${pushTitle} » transmise via OneSignal (${count} destinataire${count > 1 ? 's' : ''}).`
+                                `Succès : Notification Push « ${pushTitle} » transmise via OneSignal (${statDetail}${totalInfo}).`
                               );
                             }
                           } else {

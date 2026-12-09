@@ -9,11 +9,15 @@ import { Member, SubscriptionDuration, SportAgent } from './types';
 import VisitorView from './components/VisitorView';
 import AdminPanel from './components/AdminPanel';
 import { MentionsLegales, CGU, Confidentialite, FAQsPage, AboutPage, ContactPage } from './components/LegalPages';
-import { Shield, Key, AlertCircle, X, Check, Lock } from 'lucide-react';
+import { Shield, Key, AlertCircle, X, Check, Lock, Bell } from 'lucide-react';
 import { supabase, signInWithGoogle, signOutFromSupabase, isSupabaseConfigured } from './utils/supabaseClient';
 import { syncLogosFromSupabase } from './utils/logoUtils';
 import { DB_UPDATED_EVENT, subscribeToRealtimeUpdates, syncAllFromSupabase } from './utils/supabaseSync';
-import { initOneSignalIfConfigured } from './utils/pushNotifications';
+import {
+  FOREGROUND_PUSH_EVENT,
+  ForegroundPushPayload,
+  initOneSignalIfConfigured,
+} from './utils/pushNotifications';
 import {
   FOOTER_PAGE_PATHS,
   FooterPageKey,
@@ -110,6 +114,23 @@ export default function App() {
   const [recoveryConfirm, setRecoveryConfirm] = useState('');
   const [recoveryError, setRecoveryError] = useState('');
   const [recoverySuccess, setRecoverySuccess] = useState('');
+  const [foregroundPushToast, setForegroundPushToast] = useState<ForegroundPushPayload | null>(null);
+
+  useEffect(() => {
+    let dismissTimer: number | undefined;
+    const handleForegroundPush = (ev: Event) => {
+      const detail = (ev as CustomEvent<ForegroundPushPayload>).detail;
+      if (!detail) return;
+      setForegroundPushToast(detail);
+      if (dismissTimer) window.clearTimeout(dismissTimer);
+      dismissTimer = window.setTimeout(() => setForegroundPushToast(null), 6500);
+    };
+    window.addEventListener(FOREGROUND_PUSH_EVENT, handleForegroundPush);
+    return () => {
+      window.removeEventListener(FOREGROUND_PUSH_EVENT, handleForegroundPush);
+      if (dismissTimer) window.clearTimeout(dismissTimer);
+    };
+  }, []);
 
   const ADMIN_EMAIL = 'mfktim@gmail.com';
   const PREVIEW_PASS_HASH_KEY = 'betofday_preview_admin_hash';
@@ -1347,6 +1368,36 @@ export default function App() {
           }
         }}
       />
+
+      {foregroundPushToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed top-3 left-1/2 -translate-x-1/2 z-[180] w-[calc(100%-24px)] max-w-[420px] rounded-xl bg-[#151518]/95 backdrop-blur-md border border-[#f7c600]/60 shadow-[0_12px_30px_rgba(0,0,0,0.75)] px-3.5 py-3 flex items-start gap-2.5 animate-fadeIn"
+        >
+          <div className="w-8 h-8 rounded-lg bg-[#f7c600]/15 border border-[#f7c600]/40 text-[#f7c600] flex items-center justify-center shrink-0 mt-0.5">
+            <Bell size={15} />
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="text-[12px] font-black text-white leading-tight truncate">
+              {foregroundPushToast.title}
+            </p>
+            {foregroundPushToast.body && (
+              <p className="text-[11px] text-[#cbd5e1] leading-snug mt-0.5 line-clamp-2">
+                {foregroundPushToast.body}
+              </p>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => setForegroundPushToast(null)}
+            className="text-gray-400 hover:text-white p-1 shrink-0 cursor-pointer"
+            aria-label="Fermer l'alerte"
+          >
+            <X size={14} />
+          </button>
+        </div>
+      )}
 
       {showMobileSplash && siteConfig.mobileSplashUrl && (
         <div

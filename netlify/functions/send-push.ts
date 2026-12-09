@@ -142,29 +142,77 @@ export default async (req: Request): Promise<Response> => {
     return { ok: osRes.ok, data: osData };
   };
 
-  const fetchNotificationStats = async (notifId: string) => {
+  const fetchAppSubscriberTotal = async (): Promise<number | undefined> => {
     try {
-      await new Promise((r) => setTimeout(r, 450));
-      const statRes = await fetch(
-        `https://api.onesignal.com/notifications/${encodeURIComponent(notifId)}?app_id=${encodeURIComponent(oneSignalAppId)}`,
+      const appRes = await fetch(
+        `https://api.onesignal.com/apps/${encodeURIComponent(oneSignalAppId)}`,
         {
           headers: {
             Authorization: `Key ${oneSignalRestKey}`,
           },
         }
       );
-      if (!statRes.ok) return null;
-      const s = (await statRes.json().catch(() => null)) as {
-        successful?: number;
-        remaining?: number;
-        failed?: number;
-        errored?: number;
-        recipients?: number;
+      if (!appRes.ok) return undefined;
+      const appData = (await appRes.json().catch(() => null)) as {
+        messageable_players?: number;
+        players?: number;
       } | null;
-      return s;
+      if (typeof appData?.messageable_players === 'number') {
+        return appData.messageable_players;
+      }
+      if (typeof appData?.players === 'number') {
+        return appData.players;
+      }
+      return undefined;
     } catch {
-      return null;
+      return undefined;
     }
+  };
+
+  const fetchNotificationStats = async (notifId: string) => {
+    const delays = [600, 750];
+    let lastDetail: {
+      successful?: number;
+      remaining?: number;
+      failed?: number;
+      errored?: number;
+      recipients?: number;
+    } | null = null;
+
+    for (const delay of delays) {
+      try {
+        await new Promise((r) => setTimeout(r, delay));
+        const statRes = await fetch(
+          `https://api.onesignal.com/notifications/${encodeURIComponent(notifId)}?app_id=${encodeURIComponent(oneSignalAppId)}`,
+          {
+            headers: {
+              Authorization: `Key ${oneSignalRestKey}`,
+            },
+          }
+        );
+        if (!statRes.ok) continue;
+        const s = (await statRes.json().catch(() => null)) as {
+          successful?: number;
+          remaining?: number;
+          failed?: number;
+          errored?: number;
+          recipients?: number;
+        } | null;
+        if (!s) continue;
+        lastDetail = s;
+        const sum =
+          (typeof s.successful === 'number' ? s.successful : 0) +
+          (typeof s.remaining === 'number' ? s.remaining : 0) +
+          (typeof s.failed === 'number' ? s.failed : 0) +
+          (typeof s.errored === 'number' ? s.errored : 0);
+        if (sum > 0 || (typeof s.recipients === 'number' && s.recipients > 0)) {
+          return s;
+        }
+      } catch {
+        // continue polling
+      }
+    }
+    return lastDetail;
   };
 
   const buildSuccessPayload = async (
@@ -173,11 +221,13 @@ export default async (req: Request): Promise<Response> => {
   ) => {
     const notifId = typeof postData.id === 'string' && postData.id.trim() ? postData.id.trim() : null;
     if (!notifId) {
+      const totalSubscribed = await fetchAppSubscriberTotal();
       return {
         ok: true,
         id: null,
         accepted: false,
         recipients: typeof postData.recipients === 'number' ? postData.recipients : 0,
+        totalSubscribed,
         errors: postData.errors || null,
         usedSegment,
         appIdMismatch,
@@ -187,7 +237,11 @@ export default async (req: Request): Promise<Response> => {
     let recipientsCount = typeof postData.recipients === 'number' ? postData.recipients : null;
     let stats: { successful: number; remaining: number; failed: number; errored: number } | undefined;
 
-    const detail = await fetchNotificationStats(notifId);
+    const [detail, totalSubscribed] = await Promise.all([
+      fetchNotificationStats(notifId),
+      fetchAppSubscriberTotal(),
+    ]);
+
     if (detail) {
       const successful = typeof detail.successful === 'number' ? detail.successful : 0;
       const remaining = typeof detail.remaining === 'number' ? detail.remaining : 0;
@@ -209,7 +263,8 @@ export default async (req: Request): Promise<Response> => {
       ok: true,
       id: notifId,
       accepted: true,
-      recipients: recipientsCount !== null ? recipientsCount : 1,
+      recipients: recipientsCount ?? 0,
+      totalSubscribed,
       stats,
       errors: postData.errors || null,
       usedSegment,

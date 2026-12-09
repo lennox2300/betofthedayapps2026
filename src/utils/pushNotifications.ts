@@ -11,6 +11,15 @@ declare global {
 
 let oneSignalInitializedAppId: string | null = null;
 let oneSignalInitPromise: Promise<boolean> | null = null;
+let foregroundListenerAttached = false;
+
+export const FOREGROUND_PUSH_EVENT = 'betofday:foreground-push';
+
+export interface ForegroundPushPayload {
+  title: string;
+  body: string;
+  url?: string;
+}
 
 export function getResolvedOneSignalAppId(): string {
   try {
@@ -90,6 +99,42 @@ function initOneSignalCore(appId: string, safariWebId?: string): Promise<boolean
             },
           },
         });
+
+        if (!foregroundListenerAttached && OneSignal?.Notifications?.addEventListener) {
+          foregroundListenerAttached = true;
+          OneSignal.Notifications.addEventListener('foregroundWillDisplay', (event: any) => {
+            try {
+              const notif = event?.notification;
+              notif?.display?.();
+              const title = String(notif?.title || 'Bet of the Day').trim();
+              const body = String(notif?.body || '').trim();
+              const url = notif?.launchURL ? String(notif.launchURL) : undefined;
+              if (title || body) {
+                window.dispatchEvent(
+                  new CustomEvent<ForegroundPushPayload>(FOREGROUND_PUSH_EVENT, {
+                    detail: { title, body, url },
+                  })
+                );
+              }
+            } catch {
+              // ignore foreground hook errors
+            }
+          });
+        }
+
+        // Auto-repair subscription if user already granted OS/browser permission (e.g. after PWA SW update)
+        if (
+          typeof Notification !== 'undefined' &&
+          Notification.permission === 'granted' &&
+          !OneSignal?.User?.PushSubscription?.id
+        ) {
+          try {
+            await OneSignal?.User?.PushSubscription?.optIn?.();
+          } catch {
+            // ignore
+          }
+        }
+
         resolve(true);
       } catch {
         resolve(false);
@@ -102,7 +147,9 @@ function initOneSignalCore(appId: string, safariWebId?: string): Promise<boolean
 
 export function initOneSignalIfConfigured(): void {
   if (typeof window === 'undefined') return;
-  if (getCookieConsentChoice() !== 'accepted') return;
+  const hasPermissionAlready =
+    typeof Notification !== 'undefined' && Notification.permission === 'granted';
+  if (getCookieConsentChoice() !== 'accepted' && !hasPermissionAlready) return;
   try {
     const cfg = dbStore.getNotificationsConfig();
     const appId = getResolvedOneSignalAppId();
@@ -236,6 +283,7 @@ export interface SendPushResult {
   id?: string | null;
   accepted?: boolean;
   recipients?: number;
+  totalSubscribed?: number;
   stats?: {
     successful: number;
     remaining: number;
@@ -296,6 +344,7 @@ export async function sendPushNotification(params: {
       id?: string | null;
       accepted?: boolean;
       recipients?: number;
+      totalSubscribed?: number;
       stats?: {
         successful: number;
         remaining: number;
@@ -320,6 +369,7 @@ export async function sendPushNotification(params: {
       id: data.id ?? null,
       accepted: Boolean(data.accepted ?? Boolean(data.id)),
       recipients: data.recipients ?? 0,
+      totalSubscribed: typeof data.totalSubscribed === 'number' ? data.totalSubscribed : undefined,
       stats: data.stats,
       errors: data.errors,
       appIdMismatch: data.appIdMismatch,
