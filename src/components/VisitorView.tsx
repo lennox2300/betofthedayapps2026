@@ -24,11 +24,16 @@ import { VipBadgeIcon } from './VipBadgeIcon';
 import {
   RubriqueKey,
   comparePicksChronologicalAsc,
+  formatCompactExactEuro,
+  formatParisDateIso,
+  getParisDateIso,
+  getParisTodayIso,
   isPickWon as isWonUtil,
   isPickLost as isLostUtil,
   isPickSettled as isSettledUtil,
   isStandardBetPick,
   getPickProfit as getProfitUtil,
+  roundEuroCents,
 } from '../utils/pickDisplay';
 import { loadSeasonArchives, summarizeArchivedMonths } from '../utils/seasonArchive';
 import { LOGOS_UPDATED_EVENT } from '../utils/logoUtils';
@@ -159,29 +164,24 @@ function getPickProfit(p: Pick): number {
 }
 
 function toLocalDateStr(d: Date): string {
-  const year = d.getFullYear();
-  const month = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
+  return formatParisDateIso(d);
 }
 
 export function getPickDateStr(p: Pick): string {
-  if (!p.dateTime) return '';
-  try {
-    const d = new Date(p.dateTime);
-    if (!isNaN(d.getTime())) {
-      const year = d.getFullYear();
-      const month = String(d.getMonth() + 1).padStart(2, '0');
-      const day = String(d.getDate()).padStart(2, '0');
-      return `${year}-${month}-${day}`;
-    }
-  } catch (_) {}
-  return p.dateTime.slice(0, 10);
+  return getParisDateIso(p.dateTime);
 }
 
 function buildTimelineDays(): TimelineDay[] {
-  const today = new Date();
-  today.setHours(12, 0, 0, 0);
+  const [yStr, mStr, dStr] = getParisTodayIso().split('-');
+  const today = new Date(
+    parseInt(yStr, 10) || new Date().getFullYear(),
+    (parseInt(mStr, 10) || new Date().getMonth() + 1) - 1,
+    parseInt(dStr, 10) || new Date().getDate(),
+    12,
+    0,
+    0,
+    0
+  );
 
   const days: TimelineDay[] = [];
   // 15 jours passés (i de -15 à -1) et aujourd'hui (i=0, idx=15). Aucun jour au-delà d'aujourd'hui.
@@ -519,44 +519,57 @@ export default function VisitorView({
     return config.total;
   }, [rubrique]);
 
-  // Résumé des mois archivés (dont les listes de matchs ont été purgées le 10 du mois suivant)
+  // Résumé des mois archivés (dont les listes de matchs ont été purgées le 5 du mois M+2)
   const archivedGlobalSummary = useMemo(() => {
     const liveSettledMonths = new Set<string>();
     for (const p of standardPicks) {
       const pDate = getPickDateStr(p);
-      if (!pDate || pDate > currentDay.isoDate) continue;
+      if (!pDate || (!currentDay.isToday && pDate > currentDay.isoDate)) continue;
       if (!matchRubrique(p, rubrique)) continue;
       if (rubrique === 'PUBLIC' && classifyPickSport(p) === 'Multisport') continue;
       if (!isPickSettled(p.status)) continue;
       liveSettledMonths.add(pDate.slice(0, 7));
     }
     const store = loadSeasonArchives();
-    return summarizeArchivedMonths(store, rubrique, liveSettledMonths, currentMonthKey);
-  }, [standardPicks, currentDay.isoDate, rubrique, currentMonthKey]);
+    return summarizeArchivedMonths(
+      store,
+      rubrique,
+      liveSettledMonths,
+      currentDay.isToday ? undefined : currentMonthKey
+    );
+  }, [standardPicks, currentDay.isToday, currentDay.isoDate, rubrique, currentMonthKey]);
 
   // Solde réel cumulé de l'espace (Base 8 000 € + tous les gains depuis le début, live + archives)
   const globalSpaceBankroll = useMemo(() => {
     const spaceSettled = standardPicks.filter((p) => {
       const pDate = getPickDateStr(p);
-      if (!pDate || pDate > currentDay.isoDate) return false;
+      if (!pDate || (!currentDay.isToday && pDate > currentDay.isoDate)) return false;
       if (!matchRubrique(p, rubrique)) return false;
       if (rubrique === 'PUBLIC' && classifyPickSport(p) === 'Multisport') return false;
       return isPickSettled(p.status);
     });
     const liveProfit = spaceSettled.reduce((acc, p) => acc + getPickProfit(p), 0);
-    const allTimeProfit = liveProfit + archivedGlobalSummary.profit;
+    const allTimeProfit = roundEuroCents(liveProfit + archivedGlobalSummary.profit);
     const spaceAdjustment = rubrique === 'VIP' ? bankrollAdjustments.VIP : bankrollAdjustments.PUBLIC;
     return {
-      bankroll: initialCapital + spaceAdjustment + allTimeProfit,
+      bankroll: roundEuroCents(initialCapital + spaceAdjustment + allTimeProfit),
       profit: allTimeProfit,
     };
-  }, [standardPicks, currentDay.isoDate, rubrique, initialCapital, archivedGlobalSummary.profit, bankrollAdjustments]);
+  }, [
+    standardPicks,
+    currentDay.isToday,
+    currentDay.isoDate,
+    rubrique,
+    initialCapital,
+    archivedGlobalSummary.profit,
+    bankrollAdjustments,
+  ]);
 
   // Filtered picks up to the selected day (mois en cours ou global tout le temps) for KPI stats
   const stats = useMemo(() => {
     const relevantPicks = standardPicks.filter((p) => {
       const pDate = getPickDateStr(p);
-      if (!pDate || pDate > currentDay.isoDate) return false;
+      if (!pDate || (!currentDay.isToday && pDate > currentDay.isoDate)) return false;
       if (bankrollPeriod === 'month' && pDate.slice(0, 7) !== currentMonthKey) return false;
       if (!matchRubrique(p, rubrique)) return false;
       const pSport = classifyPickSport(p);
@@ -583,12 +596,15 @@ export default function VisitorView({
       } else {
         const archSp = archivedGlobalSummary.byMainSport[sport];
         totalProfit += archSp.profit;
+        totalMises += archSp.wlMises || 0;
         wins += archSp.wins;
         losses += archSp.losses;
         totalCount += archSp.count;
       }
     }
 
+    totalProfit = roundEuroCents(totalProfit);
+    totalMises = roundEuroCents(totalMises);
     const roi = totalMises > 0 ? (totalProfit / totalMises) * 100 : 0;
     const winrate = wins + losses > 0 ? Math.round((wins / (wins + losses)) * 100) : 0;
     const profitPerDay = Math.round(totalProfit / Math.max(1, dayIdx + 1));
@@ -606,6 +622,7 @@ export default function VisitorView({
     };
   }, [
     standardPicks,
+    currentDay.isToday,
     currentDay.isoDate,
     bankrollPeriod,
     currentMonthKey,
@@ -621,7 +638,7 @@ export default function VisitorView({
     return availableSports.map((s) => {
       const sportPicks = standardPicks.filter((p) => {
         const pDate = getPickDateStr(p);
-        if (!pDate || pDate > currentDay.isoDate) return false;
+        if (!pDate || (!currentDay.isToday && pDate > currentDay.isoDate)) return false;
         if (bankrollPeriod === 'month' && pDate.slice(0, 7) !== currentMonthKey) return false;
         if (!matchRubrique(p, rubrique)) return false;
         return classifyPickSport(p) === s;
@@ -630,11 +647,14 @@ export default function VisitorView({
       const settled = sportPicks.filter((p) => isPickSettled(p.status));
       const wlSettled = settled.filter((p) => isPickWon(p.status) || isPickLost(p.status));
       const liveProfit = settled.reduce((acc, p) => acc + getPickProfit(p), 0);
-      const profit =
-        bankrollPeriod === 'global'
-          ? liveProfit + archivedGlobalSummary.byMainSport[s].profit
-          : liveProfit;
-      const mises = wlSettled.reduce((acc, p) => acc + p.stakeUnits, 0);
+      const archSport = archivedGlobalSummary.byMainSport[s];
+      const profit = roundEuroCents(
+        bankrollPeriod === 'global' ? liveProfit + archSport.profit : liveProfit
+      );
+      const mises = roundEuroCents(
+        wlSettled.reduce((acc, p) => acc + p.stakeUnits, 0) +
+          (bankrollPeriod === 'global' ? archSport.wlMises || 0 : 0)
+      );
       const roi = mises > 0 ? (profit / mises) * 100 : 0;
 
       // Count & pending count for selected day
@@ -660,6 +680,7 @@ export default function VisitorView({
     });
   }, [
     standardPicks,
+    currentDay.isToday,
     currentDay.isoDate,
     bankrollPeriod,
     currentMonthKey,
@@ -675,12 +696,13 @@ export default function VisitorView({
         const pDate = getPickDateStr(p);
         if (pDate !== d.isoDate) return false;
         if (!matchRubrique(p, rubrique)) return false;
+        if (rubrique === 'PUBLIC' && classifyPickSport(p) === 'Multisport') return false;
         if (sport !== 'All' && classifyPickSport(p) !== sport) return false;
         return true;
       });
 
       const settled = dayMatches.filter((p) => isPickSettled(p.status));
-      const profit = settled.reduce((acc, p) => acc + getPickProfit(p), 0);
+      const profit = roundEuroCents(settled.reduce((acc, p) => acc + getPickProfit(p), 0));
       return {
         day: d,
         count: dayMatches.length,
@@ -731,7 +753,7 @@ export default function VisitorView({
   const avgOdds = useMemo(() => {
     const relevant = standardPicks.filter((p) => {
       const pDate = getPickDateStr(p);
-      if (!pDate || pDate > currentDay.isoDate) return false;
+      if (!pDate || (!currentDay.isToday && pDate > currentDay.isoDate)) return false;
       if (bankrollPeriod === 'month' && pDate.slice(0, 7) !== currentMonthKey) return false;
       if (!matchRubrique(p, rubrique)) return false;
       const pSport = classifyPickSport(p);
@@ -741,21 +763,27 @@ export default function VisitorView({
     });
     let totalOdds = relevant.reduce((acc, p) => acc + (p.odds || 1), 0);
     let oddsCount = relevant.length;
-    if (bankrollPeriod === 'global' && sport === 'All') {
-      totalOdds += archivedGlobalSummary.oddsSum;
-      oddsCount += archivedGlobalSummary.oddsCount;
+    if (bankrollPeriod === 'global') {
+      if (sport === 'All') {
+        totalOdds += archivedGlobalSummary.oddsSum;
+        oddsCount += archivedGlobalSummary.oddsCount;
+      } else {
+        const archSp = archivedGlobalSummary.byMainSport[sport];
+        totalOdds += archSp.oddsSum || 0;
+        oddsCount += archSp.oddsCount || 0;
+      }
     }
     if (oddsCount === 0) return '—';
     return (totalOdds / oddsCount).toFixed(2);
   }, [
     standardPicks,
+    currentDay.isToday,
     currentDay.isoDate,
     bankrollPeriod,
     currentMonthKey,
     rubrique,
     sport,
-    archivedGlobalSummary.oddsSum,
-    archivedGlobalSummary.oddsCount,
+    archivedGlobalSummary,
   ]);
 
   const activePeriodShortTag = bankrollPeriod === 'month' ? currentMonthShortLabel.toUpperCase() : 'GLOBAL';
@@ -883,7 +911,7 @@ export default function VisitorView({
                     ? currentTheme.activePillClass
                     : 'bg-[#09090b] text-[#b8c4d4] border-[#27272c] hover:text-white hover:border-[#404048]'
                 }`}
-                title={`${sLabel} (${bankrollPeriod === 'month' ? currentMonthFullLabel : 'Global'}) • ${p.profit >= 0 ? '+' : ''}${Math.round(p.profit).toLocaleString('fr-FR')}€`}
+                title={`${sLabel} (${bankrollPeriod === 'month' ? currentMonthFullLabel : 'Global'}) • ${formatCompactExactEuro(p.profit, true)}€`}
               >
                 {p.sport === 'Foot' ? (
                   <span className="text-[10px] xl:text-[11.5px] leading-none shrink-0">⚽️</span>
@@ -899,8 +927,7 @@ export default function VisitorView({
                     isSelected ? 'font-black' : p.profit >= 0 ? 'text-emerald-400' : 'text-red-400'
                   }`}
                 >
-                  {p.profit >= 0 ? '+' : ''}
-                  {Math.round(p.profit).toLocaleString('fr-FR')}€
+                  {formatCompactExactEuro(p.profit, true)}€
                 </span>
               </button>
             );
@@ -1248,7 +1275,7 @@ export default function VisitorView({
                     {count} bet{count !== 1 ? 's' : ''}
                   </div>
                   <p
-                    className={`mono text-[11px] mt-[2px] md:mt-1 font-bold leading-none md:leading-normal tabular-nums ${
+                    className={`mono text-[10.5px] sm:text-[11px] mt-[2px] md:mt-1 font-bold leading-none md:leading-normal tabular-nums ${
                       active
                         ? 'text-[#111827] font-black'
                         : profit > 0
@@ -1258,8 +1285,7 @@ export default function VisitorView({
                         : 'text-[#9aa7bd]'
                     }`}
                   >
-                    {profit > 0 ? '+' : ''}
-                    {profit.toFixed(0)}€
+                    {formatCompactExactEuro(profit, false)}€
                   </p>
                 </div>
               );

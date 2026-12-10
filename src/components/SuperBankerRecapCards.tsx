@@ -24,6 +24,15 @@ interface SuperBankerRecapCardsProps {
   accentColor?: string;
 }
 
+function formatCompactExactEuro(value: number): string {
+  const clean = parseFloat(value.toFixed(2));
+  const sign = clean >= 0 ? '+' : '';
+  return `${sign}${clean.toLocaleString('fr-FR', {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
+  })}`;
+}
+
 export const SuperBankerRecapCards: React.FC<SuperBankerRecapCardsProps> = ({
   settledItems,
   archives,
@@ -355,8 +364,7 @@ export const SuperBankerRecapCards: React.FC<SuperBankerRecapCardsProps> = ({
                         : 'text-red-400'
                     }`}
                   >
-                    {sp.profit >= 0 ? '+' : ''}
-                    {Math.round(sp.profit).toLocaleString('fr-FR')}€
+                    {formatCompactExactEuro(sp.profit)}€
                   </span>
 
                   <span
@@ -461,8 +469,7 @@ export const SuperBankerRecapCards: React.FC<SuperBankerRecapCardsProps> = ({
                 monthlyTotalProfit >= 0 ? 'text-emerald-400' : 'text-red-400'
               }`}
             >
-              {monthlyTotalProfit >= 0 ? '+' : ''}
-              {Math.round(monthlyTotalProfit).toLocaleString('fr-FR')} €
+              {formatCompactExactEuro(monthlyTotalProfit)} €
             </span>
           </div>
 
@@ -500,9 +507,7 @@ export const SuperBankerRecapCards: React.FC<SuperBankerRecapCardsProps> = ({
                           : 'text-red-400'
                       }`}
                     >
-                      {wk.count === 0
-                        ? '0 €'
-                        : `${wk.profit >= 0 ? '+' : ''}${Math.round(wk.profit).toLocaleString('fr-FR')} €`}
+                      {wk.count === 0 ? '0 €' : `${formatCompactExactEuro(wk.profit)} €`}
                     </span>
                   </div>
                 </div>
@@ -525,17 +530,15 @@ export const SuperBankerRecapCards: React.FC<SuperBankerRecapCardsProps> = ({
                         {wd.label} {wd.dayNum}
                       </span>
                       <span
-                        className={`block mono text-[10px] font-black mt-1 leading-none tabular-nums truncate ${
-                          wd.isFuture || wd.count === 0
+                        className={`block mono text-[8.5px] min-[375px]:text-[9px] sm:text-[10px] font-black tracking-tighter mt-1 leading-none tabular-nums truncate ${
+                          wd.count === 0
                             ? 'text-[#64748b]'
                             : wd.profit >= 0
                             ? 'text-emerald-400'
                             : 'text-red-400'
                         }`}
                       >
-                        {wd.isFuture || wd.count === 0
-                          ? '—'
-                          : `${wd.profit >= 0 ? '+' : ''}${Math.round(wd.profit)}€`}
+                        {wd.count === 0 ? '—' : `${formatCompactExactEuro(wd.profit)}€`}
                       </span>
                     </div>
                   ))}

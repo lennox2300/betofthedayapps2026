@@ -41,12 +41,26 @@ export function getPickOutcomeLabel(status?: string): string {
   return 'En attente';
 }
 
+export function roundEuroCents(val: number): number {
+  const rounded = Math.round((Number(val) || 0) * 100) / 100;
+  return rounded === 0 ? 0 : rounded;
+}
+
+export function formatCompactExactEuro(val: number, forcePlusOnZero: boolean = true): string {
+  const clean = roundEuroCents(val);
+  const sign = clean > 0 || (clean === 0 && forcePlusOnZero) ? '+' : '';
+  return `${sign}${clean.toLocaleString('fr-FR', {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
+  })}`;
+}
+
 export function getPickProfit(p: Pick): number {
   if (isPickWon(p.status)) {
-    return parseFloat((p.stakeUnits * (p.odds - 1)).toFixed(2));
+    return roundEuroCents(p.stakeUnits * (p.odds - 1));
   }
   if (isPickLost(p.status)) {
-    return -p.stakeUnits;
+    return roundEuroCents(-p.stakeUnits);
   }
   return 0;
 }
@@ -72,6 +86,43 @@ export function getSpaceMeta(isPublic?: boolean): SpaceMeta {
   };
 }
 
+export function formatParisDateIso(date: Date): string {
+  try {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Europe/Paris',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(date);
+  } catch {
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(
+      date.getDate()
+    ).padStart(2, '0')}`;
+  }
+}
+
+export function getParisDateIso(dateTime?: string): string {
+  if (!dateTime) return '';
+  const d = new Date(dateTime);
+  if (isNaN(d.getTime())) return dateTime.slice(0, 10);
+  return formatParisDateIso(d);
+}
+
+export function getParisMonthKey(dateTime?: string): string {
+  if (!dateTime) return '';
+  const d = new Date(dateTime);
+  if (isNaN(d.getTime())) return dateTime.slice(0, 7);
+  return formatParisDateIso(d).slice(0, 7);
+}
+
+export function getParisTodayIso(now: Date = new Date()): string {
+  return formatParisDateIso(now);
+}
+
+export function getCurrentParisMonthKey(now: Date = new Date()): string {
+  return formatParisDateIso(now).slice(0, 7);
+}
+
 export function formatPickDateParts(dateTime?: string): {
   dayMonth: string;
   timeStr: string;
@@ -84,35 +135,42 @@ export function formatPickDateParts(dateTime?: string): {
   if (isNaN(d.getTime())) {
     return { dayMonth: '--', timeStr: '--:--', compactDateTime: '--/--/-- --:--' };
   }
-  const day = String(d.getDate()).padStart(2, '0');
-  const monthIdx = d.getMonth() + 1;
-  const monthNum = String(monthIdx).padStart(2, '0');
-  const yearShort = String(d.getFullYear()).slice(-2);
+  const iso = formatParisDateIso(d);
+  const [yearStr, , dayStr] = iso.split('-');
+  const dayNum = parseInt(dayStr, 10);
+  const monthNum = iso.slice(5, 7);
+  const yearShort = yearStr.slice(-2);
   const monthShort = d
-    .toLocaleDateString('fr-FR', { month: 'short' })
+    .toLocaleDateString('fr-FR', { timeZone: 'Europe/Paris', month: 'short' })
     .replace('.', '');
-  const hours = String(d.getHours()).padStart(2, '0');
-  const mins = String(d.getMinutes()).padStart(2, '0');
+  const timeParts = new Intl.DateTimeFormat('fr-FR', {
+    timeZone: 'Europe/Paris',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).format(d);
 
   return {
-    dayMonth: `${d.getDate()} ${monthShort}.`,
-    timeStr: `${hours}:${mins}`,
-    compactDateTime: `${day}/${monthNum}/${yearShort} ${hours}:${mins}`,
+    dayMonth: `${dayNum} ${monthShort}.`,
+    timeStr: timeParts,
+    compactDateTime: `${dayStr}/${monthNum}/${yearShort} ${timeParts}`,
   };
 }
 
 export function formatEuroSigned(val: number, decimals: number = 2): string {
-  const abs = Math.abs(val).toLocaleString('fr-FR', {
+  const clean = roundEuroCents(val);
+  const abs = Math.abs(clean).toLocaleString('fr-FR', {
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals,
   });
-  if (val > 0) return `+${abs} €`;
-  if (val < 0) return `-${abs} €`;
+  if (clean > 0) return `+${abs} €`;
+  if (clean < 0) return `-${abs} €`;
   return `${abs} €`;
 }
 
 export function formatEuroPlain(val: number, decimals: number = 2): string {
-  return `${val.toLocaleString('fr-FR', {
+  const clean = roundEuroCents(val);
+  return `${clean.toLocaleString('fr-FR', {
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals,
   })} €`;
@@ -165,12 +223,7 @@ export function getPickTimestamp(dateTime?: string, fallback?: string): number {
 export function getPickLocalDayKey(dateTime?: string, fallback?: string): string {
   const raw = dateTime || fallback;
   if (!raw) return '';
-  const d = new Date(raw);
-  if (isNaN(d.getTime())) return raw.slice(0, 10);
-  const year = d.getFullYear();
-  const month = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
+  return getParisDateIso(raw);
 }
 
 /** Chronological ASC: earliest kickoff first (e.g. 18:00 before 20:00 before 21:00) */

@@ -30,10 +30,12 @@ import {
   comparePicksChronologicalAsc,
   comparePicksDayDescTimeAsc,
   getLocalDateTimeString,
+  getParisMonthKey,
   getPickProfit,
   isPickSettled,
   isStandardBetPick,
   parseLocalDateTimeToIso,
+  roundEuroCents,
   sortPickSelectionsChronological,
 } from '../utils/pickDisplay';
 import { loadSeasonArchives, summarizeArchivedMonths } from '../utils/seasonArchive';
@@ -41,6 +43,7 @@ import { classifyPickSport } from '../utils/sportUtils';
 import {
   SUPER_BANKER_INITIAL_BANKROLL,
   computeSuperBankerStats,
+  getLocalMonthKeyFromIso,
   isSuperBankerSettled,
   loadSuperBankerArchives,
 } from '../utils/superBankerArchive';
@@ -867,11 +870,12 @@ const autoAbbreviateTeam = (name: string): string => {
       });
       const liveMonths = new Set<string>();
       for (const p of spaceSettled) {
-        if (p.dateTime) liveMonths.add(p.dateTime.slice(0, 7));
+        const mKey = getParisMonthKey(p.dateTime);
+        if (mKey) liveMonths.add(mKey);
       }
       const archSummary = summarizeArchivedMonths(archives, rub, liveMonths);
       const liveProfit = spaceSettled.reduce((acc, p) => acc + getPickProfit(p), 0);
-      return Math.round((liveProfit + archSummary.profit) * 100) / 100;
+      return roundEuroCents(liveProfit + archSummary.profit);
     };
 
     const publicProfit = computeStandardProfit('PUBLIC');
@@ -879,18 +883,15 @@ const autoAbbreviateTeam = (name: string): string => {
 
     const sbSettled = superBankers.filter((it) => isSuperBankerSettled(it));
     const sbLiveMonths = new Set(
-      sbSettled.map((it) => {
-        const d = new Date(it.dateTime || it.createdAt);
-        return isNaN(d.getTime())
-          ? ''
-          : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-      })
+      sbSettled
+        .map((it) => getLocalMonthKeyFromIso(it.dateTime || it.createdAt))
+        .filter(Boolean)
     );
     const sbArchives = loadSuperBankerArchives();
     const sbArchivedExtras = Object.values(sbArchives).flatMap((s) =>
       Object.values(s.months || {}).filter((m) => !sbLiveMonths.has(m.monthKey))
     );
-    const sbProfit = Math.round(computeSuperBankerStats(sbSettled, sbArchivedExtras, 'All').profit * 100) / 100;
+    const sbProfit = roundEuroCents(computeSuperBankerStats(sbSettled, sbArchivedExtras, 'All').profit);
 
     return [
       {

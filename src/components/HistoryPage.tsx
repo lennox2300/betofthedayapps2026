@@ -9,12 +9,16 @@ import {
   comparePicksChronologicalAsc,
   comparePicksDayDescTimeAsc,
   formatEuroSigned,
+  formatParisDateIso,
+  getParisDateIso,
+  getParisTodayIso,
   getPickOutcomeCode,
   getPickProfit,
   isPickLost,
   isPickSettled,
   isPickVoid,
   isPickWon,
+  roundEuroCents,
 } from '../utils/pickDisplay';
 import {
   MainSportCategory,
@@ -57,17 +61,11 @@ interface HistoryPageProps {
 }
 
 function getPickLocalIso(p: Pick): string {
-  if (!p.dateTime) return '';
-  const d = new Date(p.dateTime);
-  if (isNaN(d.getTime())) return p.dateTime.slice(0, 10);
-  const year = d.getFullYear();
-  const month = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
+  return getParisDateIso(p.dateTime);
 }
 
 function getMonthKey(d: Date): string {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  return formatParisDateIso(d).slice(0, 7);
 }
 
 function getMonthLabel(d: Date): string {
@@ -117,25 +115,25 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
     setHistoryStatusFilter('all');
   }, [rubrique]);
 
-  const todayMonthKey = useMemo(() => getMonthKey(new Date()), []);
-  const currentMonthLabel = useMemo(() => getMonthLabel(new Date()), []);
-  const compactMonthLabel = useMemo(() => getCompactMonthLabel(new Date()), []);
+  const todayIso = useMemo(() => getParisTodayIso(), []);
+  const parisNowMidday = useMemo(() => {
+    const [y, m, d] = todayIso.split('-').map((n) => parseInt(n, 10));
+    return new Date(y, (m || 1) - 1, d || 1, 12, 0, 0, 0);
+  }, [todayIso]);
+  const todayMonthKey = useMemo(() => todayIso.slice(0, 7), [todayIso]);
+  const currentMonthLabel = useMemo(() => getMonthLabel(parisNowMidday), [parisNowMidday]);
+  const compactMonthLabel = useMemo(() => getCompactMonthLabel(parisNowMidday), [parisNowMidday]);
   const currentMonthOnlyLabel = useMemo(() => {
-    const raw = new Date().toLocaleDateString('fr-FR', { month: 'long' });
+    const raw = parisNowMidday.toLocaleDateString('fr-FR', { month: 'long' });
     return raw.charAt(0).toUpperCase() + raw.slice(1);
-  }, []);
+  }, [parisNowMidday]);
   const prevMonthDate = useMemo(() => {
-    const now = new Date();
-    return new Date(now.getFullYear(), now.getMonth() - 1, 1, 12, 0, 0, 0);
-  }, []);
+    return new Date(parisNowMidday.getFullYear(), parisNowMidday.getMonth() - 1, 1, 12, 0, 0, 0);
+  }, [parisNowMidday]);
   const prevMonthKey = useMemo(() => getMonthKey(prevMonthDate), [prevMonthDate]);
   const prevMonthLabel = useMemo(() => getMonthLabel(prevMonthDate), [prevMonthDate]);
   const prevMonthPurgeLabel = useMemo(() => getNextPurgeDateLabel(prevMonthKey), [prevMonthKey]);
-  const currentSeasonInfo = useMemo(() => getSeasonInfoForDate(new Date()), []);
-  const todayIso = useMemo(() => {
-    const now = new Date();
-    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-  }, []);
+  const currentSeasonInfo = useMemo(() => getSeasonInfoForDate(parisNowMidday), [parisNowMidday]);
 
   const [isCurrentMonthVoletOpen, setIsCurrentMonthVoletOpen] = useState(false);
   const [isPrevMonthVoletOpen, setIsPrevMonthVoletOpen] = useState(false);
@@ -258,6 +256,8 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
         }
       }
     }
+    profit = roundEuroCents(profit);
+    wlMises = roundEuroCents(wlMises);
     const wl = wins + losses;
     return {
       count: list.length,
@@ -287,6 +287,8 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
           }
         }
       }
+      profit = roundEuroCents(profit);
+      wlMises = roundEuroCents(wlMises);
       const wl = wins + losses;
       return {
         count: settledScopedMonthPicks.length,
@@ -400,7 +402,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
           entry.mises += p.stakeUnits;
         }
       }
-      entry.profit += getPickProfit(p);
+      entry.profit = roundEuroCents(entry.profit + getPickProfit(p));
     }
 
     const groups: SeasonGroup[] = Array.from(startYearsSet)
@@ -455,8 +457,8 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
         const count = months.reduce((acc, m) => acc + m.count, 0);
         const wins = months.reduce((acc, m) => acc + m.wins, 0);
         const losses = months.reduce((acc, m) => acc + m.losses, 0);
-        const profit = months.reduce((acc, m) => acc + m.profit, 0);
-        const totalMises = months.reduce((acc, m) => acc + m.mises, 0);
+        const profit = roundEuroCents(months.reduce((acc, m) => acc + m.profit, 0));
+        const totalMises = roundEuroCents(months.reduce((acc, m) => acc + m.mises, 0));
         const wlTotal = wins + losses;
         const winrate = wlTotal > 0 ? Math.round((wins / wlTotal) * 100) : 0;
         const roi = totalMises > 0 ? (profit / totalMises) * 100 : 0;

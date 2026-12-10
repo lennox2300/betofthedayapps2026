@@ -1005,7 +1005,7 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
         <div className="grid grid-cols-4 gap-1 min-w-0">
           {MANAGED_SUPER_BANKER_SPORTS.map((sKey) => {
             const isSelected = selectedSport === sKey;
-            const spProfit = Math.round(compactStats.bySport[sKey]?.profit || 0);
+            const spProfit = parseFloat((compactStats.bySport[sKey]?.profit || 0).toFixed(2));
             return (
               <button
                 key={sKey}
@@ -1024,7 +1024,10 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
                   }
                 >
                   {spProfit >= 0 ? '+' : ''}
-                  {spProfit}€
+                  {spProfit.toLocaleString('fr-FR', {
+                    minimumFractionDigits: 0,
+                    maximumFractionDigits: 2,
+                  })}€
                 </span>
               </button>
             );
@@ -1127,7 +1130,7 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
         <div className="flex-1 grid grid-cols-4 gap-1 min-w-0">
           {MANAGED_SUPER_BANKER_SPORTS.map((sKey) => {
             const isSelected = selectedSport === sKey;
-            const spProfit = compactStats.bySport[sKey]?.profit || 0;
+            const spProfit = parseFloat((compactStats.bySport[sKey]?.profit || 0).toFixed(2));
             return (
               <button
                 key={sKey}
@@ -1146,7 +1149,10 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
                   }`}
                 >
                   {spProfit >= 0 ? '+' : ''}
-                  {Math.round(spProfit)}€
+                  {spProfit.toLocaleString('fr-FR', {
+                    minimumFractionDigits: 0,
+                    maximumFractionDigits: 2,
+                  })}€
                 </span>
               </button>
             );
@@ -1241,7 +1247,7 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
             {MANAGED_SUPER_BANKER_SPORTS.map((sKey) => {
               const isSelected = selectedSport === sKey;
               const sMeta = getSuperBankerSportMeta(sKey);
-              const spProfit = compactStats.bySport[sKey]?.profit || 0;
+              const spProfit = parseFloat((compactStats.bySport[sKey]?.profit || 0).toFixed(2));
               return (
                 <button
                   key={sKey}
@@ -1249,7 +1255,10 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
                   onClick={() => setSelectedSport((curr) => (curr === sKey ? 'All' : sKey))}
                   title={`${sKey === 'sport_us' ? 'Multisport' : sMeta.label} (${
                     bankrollPeriod === 'month' ? currentMonthFullLabel : 'Global'
-                  }) · ${spProfit >= 0 ? '+' : ''}${Math.round(spProfit)}€`}
+                  }) · ${spProfit >= 0 ? '+' : ''}${spProfit.toLocaleString('fr-FR', {
+                    minimumFractionDigits: 0,
+                    maximumFractionDigits: 2,
+                  })}€`}
                   className={`px-1 xl:px-1.5 py-1 rounded-lg text-[9.5px] xl:text-[11px] font-bold mono border transition-all cursor-pointer inline-flex items-center justify-center gap-1 whitespace-nowrap tabular-nums min-w-0 overflow-hidden ${
                     isSelected
                       ? 'bg-[#fbbf24]/20 text-[#fbbf24] border-[#fbbf24] font-black'
@@ -1267,7 +1276,10 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
                     }`}
                   >
                     {spProfit >= 0 ? '+' : ''}
-                    {Math.round(spProfit).toLocaleString('fr-FR')}€
+                    {spProfit.toLocaleString('fr-FR', {
+                      minimumFractionDigits: 0,
+                      maximumFractionDigits: 2,
+                    })}€
                   </span>
                 </button>
               );

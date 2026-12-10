@@ -16,11 +16,17 @@ import {
 } from '../utils/sportUtils';
 import {
   RubriqueKey,
+  formatCompactExactEuro,
+  getCurrentParisMonthKey,
+  getParisDateIso,
+  getParisMonthKey,
+  getParisTodayIso,
   getPickProfit,
   isPickLost,
   isPickSettled,
   isPickVoid,
   isPickWon,
+  roundEuroCents,
 } from '../utils/pickDisplay';
 import {
   ArchivedMonthData,
@@ -55,37 +61,15 @@ interface MonthlyRecapCardsProps {
 }
 
 function getLocalDateIso(dateTime?: string): string {
-  if (!dateTime) return '';
-  try {
-    const d = new Date(dateTime);
-    if (!isNaN(d.getTime())) {
-      const year = d.getFullYear();
-      const month = String(d.getMonth() + 1).padStart(2, '0');
-      const day = String(d.getDate()).padStart(2, '0');
-      return `${year}-${month}-${day}`;
-    }
-  } catch {
-    // Fallback to prefix slice
-  }
-  return dateTime.slice(0, 10);
+  return getParisDateIso(dateTime);
 }
 
 function getLocalMonthKey(dateTime?: string): string {
-  if (!dateTime) return '';
-  try {
-    const d = new Date(dateTime);
-    if (!isNaN(d.getTime())) {
-      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-    }
-  } catch {
-    // Fallback
-  }
-  return dateTime.slice(0, 7);
+  return getParisMonthKey(dateTime);
 }
 
 function getCurrentMonthKey(): string {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  return getCurrentParisMonthKey();
 }
 
 export const MonthlyRecapCards: React.FC<MonthlyRecapCardsProps> = ({
@@ -208,9 +192,10 @@ export const MonthlyRecapCards: React.FC<MonthlyRecapCardsProps> = ({
     const losses =
       wlPicks.filter((p) => isPickLost(p.status)).length +
       archivedGlobalExtras.reduce((acc, e) => acc + e.losses, 0);
-    const profit =
+    const profit = roundEuroCents(
       leftCardLivePicks.reduce((acc, p) => acc + getPickProfit(p), 0) +
-      archivedGlobalExtras.reduce((acc, e) => acc + e.profit, 0);
+        archivedGlobalExtras.reduce((acc, e) => acc + e.profit, 0)
+    );
     const winrate = wins + losses > 0 ? Math.round((wins / (wins + losses)) * 100) : 0;
     return { totalSettled, wins, losses, profit, winrate };
   }, [isGlobalMode, archivedMonthSummary, leftCardLivePicks, archivedGlobalExtras]);
@@ -270,7 +255,9 @@ export const MonthlyRecapCards: React.FC<MonthlyRecapCardsProps> = ({
       const wins = liveChrono.filter((p) => isPickWon(p.status)).length + archWins;
       const losses = liveChrono.filter((p) => isPickLost(p.status)).length + archLosses;
       const winrate = wins + losses > 0 ? Math.round((wins / (wins + losses)) * 100) : 0;
-      const profit = liveChrono.reduce((acc, p) => acc + getPickProfit(p), 0) + archProfit;
+      const profit = roundEuroCents(
+        liveChrono.reduce((acc, p) => acc + getPickProfit(p), 0) + archProfit
+      );
 
       const combinedOutcomes = [
         ...archOutcomes,
@@ -302,9 +289,7 @@ export const MonthlyRecapCards: React.FC<MonthlyRecapCardsProps> = ({
     const year = parseInt(yearStr, 10) || new Date().getFullYear();
     const month = (parseInt(monthStr, 10) || new Date().getMonth() + 1) - 1;
 
-    const today = new Date();
-    today.setHours(12, 0, 0, 0);
-    const todayIso = getLocalDateIso(today.toISOString());
+    const todayIso = getParisTodayIso();
 
     const refDate = new Date(year, month, 1, 12, 0, 0, 0);
     const daysInMonth = new Date(year, month + 1, 0).getDate();
@@ -342,7 +327,7 @@ export const MonthlyRecapCards: React.FC<MonthlyRecapCardsProps> = ({
           return true;
         });
         count = daySettled.length;
-        dayProfit = daySettled.reduce((acc, p) => acc + getPickProfit(p), 0);
+        dayProfit = roundEuroCents(daySettled.reduce((acc, p) => acc + getPickProfit(p), 0));
       }
 
       return {
@@ -377,7 +362,7 @@ export const MonthlyRecapCards: React.FC<MonthlyRecapCardsProps> = ({
         title: `Semaine ${w + 1}`,
         rangeLabel: `${fmtShort(firstD)} – ${fmtShort(lastD)}`,
         hasToday: slice.some((d) => d.isToday),
-        profit: slice.reduce((acc, d) => acc + d.profit, 0),
+        profit: roundEuroCents(slice.reduce((acc, d) => acc + d.profit, 0)),
         count: slice.reduce((acc, d) => acc + d.count, 0),
         days: slice,
       });
@@ -393,13 +378,13 @@ export const MonthlyRecapCards: React.FC<MonthlyRecapCardsProps> = ({
         rangeLabel:
           extraDays.length === 1 ? fmtShort(firstD) : `${fmtShort(firstD)} – ${fmtShort(lastD)}`,
         hasToday: extraDays.some((d) => d.isToday),
-        profit: extraDays.reduce((acc, d) => acc + d.profit, 0),
+        profit: roundEuroCents(extraDays.reduce((acc, d) => acc + d.profit, 0)),
         count: extraDays.reduce((acc, d) => acc + d.count, 0),
         days: extraDays,
       });
     }
 
-    const total = allDays.reduce((acc, d) => acc + d.profit, 0);
+    const total = roundEuroCents(allDays.reduce((acc, d) => acc + d.profit, 0));
     return {
       monthlyWeeks: weeks,
       monthlyTotalProfit: total,
@@ -604,8 +589,7 @@ export const MonthlyRecapCards: React.FC<MonthlyRecapCardsProps> = ({
                           : 'text-red-400'
                       }`}
                     >
-                      {sp.profit >= 0 ? '+' : ''}
-                      {Math.round(sp.profit).toLocaleString('fr-FR')}€
+                      {sp.count === 0 ? '+0€' : `${formatCompactExactEuro(sp.profit, true)}€`}
                     </span>
 
                     <span
@@ -712,8 +696,7 @@ export const MonthlyRecapCards: React.FC<MonthlyRecapCardsProps> = ({
                 monthlyTotalProfit >= 0 ? 'text-emerald-400' : 'text-red-400'
               }`}
             >
-              {monthlyTotalProfit >= 0 ? '+' : ''}
-              {Math.round(monthlyTotalProfit).toLocaleString('fr-FR')} €
+              {formatCompactExactEuro(monthlyTotalProfit, true)} €
             </span>
           </div>
 
@@ -761,7 +744,7 @@ export const MonthlyRecapCards: React.FC<MonthlyRecapCardsProps> = ({
                     >
                       {wk.count === 0
                         ? '0 €'
-                        : `${wk.profit >= 0 ? '+' : ''}${Math.round(wk.profit).toLocaleString('fr-FR')} €`}
+                        : `${formatCompactExactEuro(wk.profit, true)} €`}
                     </span>
                   </div>
                 </div>
@@ -790,17 +773,17 @@ export const MonthlyRecapCards: React.FC<MonthlyRecapCardsProps> = ({
                         {wd.label} {wd.dayNum}
                       </span>
                       <span
-                        className={`block mono text-[10px] font-black mt-1 leading-none tabular-nums truncate ${
-                          wd.isFuture || wd.count === 0
+                        className={`block mono text-[8.5px] min-[375px]:text-[9px] sm:text-[10px] font-black mt-1 leading-none tabular-nums tracking-tighter truncate ${
+                          wd.count === 0
                             ? 'text-[#52525b]'
                             : wd.profit >= 0
                             ? 'text-emerald-400'
                             : 'text-red-400'
                         }`}
                       >
-                        {wd.isFuture || wd.count === 0
+                        {wd.count === 0
                           ? '—'
-                          : `${wd.profit >= 0 ? '+' : ''}${Math.round(wd.profit)}€`}
+                          : `${formatCompactExactEuro(wd.profit, true)}€`}
                       </span>
                     </div>
                   ))}

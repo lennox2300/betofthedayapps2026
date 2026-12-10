@@ -10,15 +10,20 @@ import {
   PUBLIC_DETAILED_SPORTS,
   DetailedSportCategory,
   classifyDetailedPickSport,
+  classifyPickSport,
   getDetailedSportMeta,
 } from '../utils/sportUtils';
 import {
   RubriqueKey,
+  formatCompactExactEuro,
+  getParisMonthKey,
+  isPickLost as isLostUtil,
   isPickWon as isWonUtil,
   isPickVoid as isVoidUtil,
   isPickSettled as isSettledUtil,
   isStandardBetPick,
   getPickProfit as getProfitUtil,
+  roundEuroCents,
 } from '../utils/pickDisplay';
 import { loadSeasonArchives, summarizeArchivedMonths } from '../utils/seasonArchive';
 import { TrendingUp, BarChart3 } from 'lucide-react';
@@ -99,9 +104,13 @@ export const TipsterUniverse: React.FC<TipsterUniverseProps> = ({
     [rubrique]
   );
 
-  // All standard picks belonging to this space (excluding image tickets)
+  // All standard picks belonging to this space (excluding image tickets and Multisport on Public)
   const rubriqueAllPicks = useMemo(() => {
-    return picks.filter((p) => isStandardBetPick(p) && matchRubrique(p, rubrique));
+    return picks.filter((p) => {
+      if (!isStandardBetPick(p) || !matchRubrique(p, rubrique)) return false;
+      if (rubrique === 'PUBLIC' && classifyPickSport(p) === 'Multisport') return false;
+      return true;
+    });
   }, [picks, rubrique]);
 
   // Settled picks only
@@ -118,10 +127,8 @@ export const TipsterUniverse: React.FC<TipsterUniverseProps> = ({
   const archivedTotals = useMemo(() => {
     const liveMonthKeys = new Set<string>();
     for (const p of settledUniversePicks) {
-      if (!p.dateTime) continue;
-      const d = new Date(p.dateTime);
-      if (isNaN(d.getTime())) continue;
-      liveMonthKeys.add(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
+      const mKey = getParisMonthKey(p.dateTime);
+      if (mKey) liveMonthKeys.add(mKey);
     }
     return summarizeArchivedMonths(seasonArchives, rubrique, liveMonthKeys);
   }, [seasonArchives, rubrique, settledUniversePicks]);
@@ -130,11 +137,13 @@ export const TipsterUniverse: React.FC<TipsterUniverseProps> = ({
     const totalSettled = settledUniversePicks.length + archivedTotals.totalSettled;
     const wlPicks = settledUniversePicks.filter((p) => !isVoidUtil(p.status));
     const wins = wlPicks.filter((p) => isPickWon(p.status)).length + archivedTotals.wins;
-    const losses = wlPicks.filter((p) => !isPickWon(p.status)).length + archivedTotals.losses;
-    const profit =
-      settledUniversePicks.reduce((acc, p) => acc + getPickProfit(p), 0) + archivedTotals.profit;
-    const totalMises =
-      wlPicks.reduce((acc, p) => acc + p.stakeUnits, 0) + archivedTotals.wlMises;
+    const losses = wlPicks.filter((p) => isLostUtil(p.status)).length + archivedTotals.losses;
+    const profit = roundEuroCents(
+      settledUniversePicks.reduce((acc, p) => acc + getPickProfit(p), 0) + archivedTotals.profit
+    );
+    const totalMises = roundEuroCents(
+      wlPicks.reduce((acc, p) => acc + p.stakeUnits, 0) + archivedTotals.wlMises
+    );
     const winrate = wins + losses > 0 ? Math.round((wins / (wins + losses)) * 100) : 0;
     const roi = totalMises > 0 ? (profit / totalMises) * 100 : 0;
     const validOdds = settledUniversePicks.filter((p) => p.odds && p.odds > 1);
@@ -143,7 +152,7 @@ export const TipsterUniverse: React.FC<TipsterUniverseProps> = ({
     const totalOddsCount = validOdds.length + archivedTotals.oddsCount;
     const avgOdds = totalOddsCount > 0 ? (totalOddsSum / totalOddsCount).toFixed(2) : '—';
     const spaceAdjustment = rubrique === 'VIP' ? bankrollAdjustments.VIP : bankrollAdjustments.PUBLIC;
-    const currentBankroll = initialBankrollTotal + spaceAdjustment + profit;
+    const currentBankroll = roundEuroCents(initialBankrollTotal + spaceAdjustment + profit);
 
     const recentForm = wlPicks
       .slice(0, 10)
@@ -209,20 +218,22 @@ export const TipsterUniverse: React.FC<TipsterUniverseProps> = ({
       const count = chronoSettled.length + archSport.count;
       const wins = chronoSettled.filter((p) => isPickWon(p.status)).length + archSport.wins;
       const losses =
-        chronoSettled.filter((p) => !isVoidUtil(p.status) && !isPickWon(p.status)).length +
-        archSport.losses;
+        chronoSettled.filter((p) => isLostUtil(p.status)).length + archSport.losses;
       const winrate = wins + losses > 0 ? Math.round((wins / (wins + losses)) * 100) : 0;
-      const profit =
-        chronoSettled.reduce((acc, p) => acc + getPickProfit(p), 0) + archSport.profit;
-      const wlMises = chronoSettled
-        .filter((p) => !isVoidUtil(p.status))
-        .reduce((acc, p) => acc + p.stakeUnits, 0);
+      const profit = roundEuroCents(
+        chronoSettled.reduce((acc, p) => acc + getPickProfit(p), 0) + archSport.profit
+      );
+      const wlMises = roundEuroCents(
+        chronoSettled
+          .filter((p) => !isVoidUtil(p.status))
+          .reduce((acc, p) => acc + p.stakeUnits, 0) + (archSport.wlMises || 0)
+      );
       const roi = wlMises > 0 ? (profit / wlMises) * 100 : 0;
       const validOdds = chronoSettled.filter((p) => p.odds && p.odds > 1);
+      const totalOddsSum = validOdds.reduce((acc, p) => acc + p.odds, 0) + (archSport.oddsSum || 0);
+      const totalOddsCount = validOdds.length + (archSport.oddsCount || 0);
       const avgOdds =
-        validOdds.length > 0
-          ? (validOdds.reduce((acc, p) => acc + p.odds, 0) / validOdds.length).toFixed(2)
-          : '—';
+        totalOddsCount > 0 ? (totalOddsSum / totalOddsCount).toFixed(2) : '—';
 
       const spaceAdjustment = rubrique === 'VIP' ? bankrollAdjustments.VIP : bankrollAdjustments.PUBLIC;
       const baseWithArchive = parseFloat((initialSportBk + spaceAdjustment + archSport.profit).toFixed(2));
@@ -262,7 +273,11 @@ export const TipsterUniverse: React.FC<TipsterUniverseProps> = ({
         shortLabel: meta.shortLabel,
         emoji: meta.emoji,
         initialBk: initialSportBk,
-        currentBk: initialSportBk + (rubrique === 'VIP' ? bankrollAdjustments.VIP : bankrollAdjustments.PUBLIC) + profit,
+        currentBk: roundEuroCents(
+          initialSportBk +
+            (rubrique === 'VIP' ? bankrollAdjustments.VIP : bankrollAdjustments.PUBLIC) +
+            profit
+        ),
         profit,
         count,
         wins,
@@ -346,7 +361,10 @@ export const TipsterUniverse: React.FC<TipsterUniverseProps> = ({
               style={{ color: theme.color }}
               className="block mono text-[11px] md:text-[14px] lg:text-[13.5px] font-black mt-0.5 tabular-nums whitespace-nowrap truncate"
             >
-              {universeStats.currentBankroll.toLocaleString('fr-FR', { maximumFractionDigits: 0 })}€
+              {universeStats.currentBankroll.toLocaleString('fr-FR', {
+                minimumFractionDigits: Number.isInteger(universeStats.currentBankroll) ? 0 : 2,
+                maximumFractionDigits: 2,
+              })}€
             </span>
           </div>
           <div className="rounded-xl bg-[#09090b] border border-[#27272c] px-1 py-1 md:p-2 lg:px-2 lg:py-1 text-center min-w-0">
@@ -386,8 +404,7 @@ export const TipsterUniverse: React.FC<TipsterUniverseProps> = ({
                 universeStats.profit >= 0 ? 'text-emerald-400' : 'text-red-400'
               }`}
             >
-              {universeStats.profit >= 0 ? '+' : ''}
-              {Math.round(universeStats.profit).toLocaleString('fr-FR')}€
+              {formatCompactExactEuro(universeStats.profit, true)}€
             </span>
           </div>
         </div>
@@ -638,14 +655,17 @@ export const TipsterUniverse: React.FC<TipsterUniverseProps> = ({
                   style={{ color: theme.color }}
                   className="block mono text-[11px] font-black mt-0.5 tabular-nums whitespace-nowrap truncate"
                 >
-                  {sp.currentBk.toLocaleString('fr-FR', { maximumFractionDigits: 0 })}€
+                  {sp.currentBk.toLocaleString('fr-FR', {
+                    minimumFractionDigits: Number.isInteger(sp.currentBk) ? 0 : 2,
+                    maximumFractionDigits: 2,
+                  })}€
                 </span>
                 <span
                   className={`block mono text-[9px] font-bold leading-tight tabular-nums whitespace-nowrap truncate ${
                     sp.count === 0 ? 'text-[#878d97]' : sp.profit >= 0 ? 'text-emerald-400' : 'text-red-400'
                   }`}
                 >
-                  {sp.count === 0 ? '0€' : `${sp.profit >= 0 ? '+' : ''}${Math.round(sp.profit).toLocaleString('fr-FR')}€`}
+                  {sp.count === 0 ? '0€' : `${formatCompactExactEuro(sp.profit, true)}€`}
                 </span>
               </div>
 
@@ -703,14 +723,17 @@ export const TipsterUniverse: React.FC<TipsterUniverseProps> = ({
                   style={{ color: theme.color }}
                   className="block mono text-[15px] font-black mt-0.5 tabular-nums truncate"
                 >
-                  {sp.currentBk.toLocaleString('fr-FR', { maximumFractionDigits: 0 })}€
+                  {sp.currentBk.toLocaleString('fr-FR', {
+                    minimumFractionDigits: Number.isInteger(sp.currentBk) ? 0 : 2,
+                    maximumFractionDigits: 2,
+                  })}€
                 </span>
                 <span
                   className={`block mono text-[11px] font-bold mt-0.5 tabular-nums truncate ${
                     sp.count === 0 ? 'text-[#878d97]' : sp.profit >= 0 ? 'text-emerald-400' : 'text-red-400'
                   }`}
                 >
-                  {sp.count === 0 ? '0€' : `${sp.profit >= 0 ? '+' : ''}${Math.round(sp.profit).toLocaleString('fr-FR')}€`}
+                  {sp.count === 0 ? '0€' : `${formatCompactExactEuro(sp.profit, true)}€`}
                 </span>
               </div>
 

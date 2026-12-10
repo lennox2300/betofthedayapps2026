@@ -131,24 +131,37 @@ export function getSuperBankerOutcomeLabel(item: SuperBankerItem): string {
   return 'En attente';
 }
 
+function formatParisDateParts(date: Date): string {
+  try {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Europe/Paris',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(date);
+  } catch {
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(
+      date.getDate()
+    ).padStart(2, '0')}`;
+  }
+}
+
 export function getLocalMonthKeyFromIso(dateTime?: string): string {
   if (!dateTime) return '';
   const d = new Date(dateTime);
   if (isNaN(d.getTime())) return dateTime.slice(0, 7);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  return formatParisDateParts(d).slice(0, 7);
 }
 
 export function getLocalDateIsoFromDateTime(dateTime?: string): string {
   if (!dateTime) return '';
   const d = new Date(dateTime);
   if (isNaN(d.getTime())) return dateTime.slice(0, 10);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
-    d.getDate()
-  ).padStart(2, '0')}`;
+  return formatParisDateParts(d);
 }
 
 export function getCurrentMonthKey(now: Date = new Date()): string {
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  return formatParisDateParts(now).slice(0, 7);
 }
 
 export function loadSuperBankerArchives(): SuperBankerArchiveStore {
@@ -224,9 +237,10 @@ function getLocalMonthAndDay(
   if (!dateTime) return null;
   const d = new Date(dateTime);
   if (isNaN(d.getTime())) return null;
+  const iso = formatParisDateParts(d);
   return {
-    monthKey: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`,
-    dayNum: d.getDate(),
+    monthKey: iso.slice(0, 7),
+    dayNum: parseInt(iso.slice(8, 10), 10) || d.getDate(),
     ts: d.getTime(),
   };
 }

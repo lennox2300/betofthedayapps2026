@@ -7,11 +7,13 @@ import {
 } from '../utils/sportUtils';
 import {
   formatEuroSigned,
+  getParisDateIso,
   getPickProfit,
   isPickLost,
   isPickSettled,
   isPickWon,
   isStandardBetPick,
+  roundEuroCents,
 } from '../utils/pickDisplay';
 
 interface DayFormSummaryProps {
@@ -22,19 +24,7 @@ interface DayFormSummaryProps {
 }
 
 function getLocalIso(dateTime?: string): string {
-  if (!dateTime) return '';
-  try {
-    const d = new Date(dateTime);
-    if (!isNaN(d.getTime())) {
-      const y = d.getFullYear();
-      const m = String(d.getMonth() + 1).padStart(2, '0');
-      const day = String(d.getDate()).padStart(2, '0');
-      return `${y}-${m}-${day}`;
-    }
-  } catch {
-    // fallback
-  }
-  return dateTime.slice(0, 10);
+  return getParisDateIso(dateTime);
 }
 
 export const DayFormSummary: React.FC<DayFormSummaryProps> = ({
@@ -51,7 +41,7 @@ export const DayFormSummary: React.FC<DayFormSummaryProps> = ({
     const wins = settled.filter((p) => isPickWon(p.status)).length;
     const losses = settled.filter((p) => isPickLost(p.status)).length;
     const pending = dayPicks.length - settled.length;
-    const profit = settled.reduce((acc, p) => acc + getPickProfit(p), 0);
+    const profit = roundEuroCents(settled.reduce((acc, p) => acc + getPickProfit(p), 0));
 
     const bySport = ALL_DETAILED_SPORTS.map((sportKey) => {
       const spPicks = dayPicks.filter((p) => classifyDetailedPickSport(p) === sportKey);
@@ -60,7 +50,7 @@ export const DayFormSummary: React.FC<DayFormSummaryProps> = ({
       const spWins = spSettled.filter((p) => isPickWon(p.status)).length;
       const spLosses = spSettled.filter((p) => isPickLost(p.status)).length;
       const spPending = spPicks.length - spSettled.length;
-      const spProfit = spSettled.reduce((acc, p) => acc + getPickProfit(p), 0);
+      const spProfit = roundEuroCents(spSettled.reduce((acc, p) => acc + getPickProfit(p), 0));
       const meta = getDetailedSportMeta(sportKey);
       return {
         sportKey,

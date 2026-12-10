@@ -8,11 +8,15 @@ import {
 } from './sportUtils';
 import {
   RubriqueKey,
+  formatParisDateIso,
+  getParisDateIso,
   getPickProfit,
   isPickLost,
   isPickSettled,
   isPickVoid,
   isPickWon,
+  isStandardBetPick,
+  roundEuroCents,
 } from './pickDisplay';
 
 export const SEASON_ARCHIVES_STORAGE_KEY = 'betofday_season_archives_v1';
@@ -58,6 +62,9 @@ export interface ArchivedSportStat {
   wins: number;
   losses: number;
   profit: number;
+  wlMises?: number;
+  oddsSum?: number;
+  oddsCount?: number;
   recentOutcomes: Array<{ ts: number; won: boolean }>;
 }
 
@@ -136,9 +143,10 @@ export function getSeasonInfoForYearPair(startYear: number): SeasonInfo {
  * Exemple : novembre 2026 -> Saison 2026/2027 (se termine le 31 août 2027).
  */
 export function getSeasonInfoForDate(date: Date = new Date()): SeasonInfo {
-  const year = date.getFullYear();
-  const monthIndex = date.getMonth(); // 0 = janv ... 7 = août, 8 = sept ... 11 = déc
-  const startYear = monthIndex >= 8 ? year : year - 1;
+  const parisIso = formatParisDateIso(date);
+  const year = parseInt(parisIso.slice(0, 4), 10) || date.getFullYear();
+  const monthNum = parseInt(parisIso.slice(5, 7), 10) || date.getMonth() + 1; // 1..12
+  const startYear = monthNum >= 9 ? year : year - 1;
   return getSeasonInfoForYearPair(startYear);
 }
 
@@ -180,11 +188,11 @@ function getLocalMonthAndDay(dateTime?: string): { monthKey: string; dayNum: num
   if (!dateTime) return null;
   const d = new Date(dateTime);
   if (isNaN(d.getTime())) return null;
-  const year = d.getFullYear();
-  const month = String(d.getMonth() + 1).padStart(2, '0');
-  const dayNum = d.getDate();
+  const parisIso = getParisDateIso(dateTime);
+  if (!parisIso || parisIso.length < 10) return null;
+  const dayNum = parseInt(parisIso.slice(8, 10), 10);
   return {
-    monthKey: `${year}-${month}`,
+    monthKey: parisIso.slice(0, 7),
     dayNum,
     ts: d.getTime(),
   };
@@ -213,9 +221,12 @@ function ensureBucket(monthData: ArchivedMonthData, key: AtomicBucketKey): Archi
  * - Du 1er au 4 d'un mois M : tout mois < (M - 2) est purgé.
  */
 export function getPurgeCutoffMonthKey(now: Date = new Date()): string {
-  const day = now.getDate();
+  const parisIso = formatParisDateIso(now);
+  const year = parseInt(parisIso.slice(0, 4), 10) || now.getFullYear();
+  const monthIdx = (parseInt(parisIso.slice(5, 7), 10) || now.getMonth() + 1) - 1;
+  const day = parseInt(parisIso.slice(8, 10), 10) || now.getDate();
   const monthsBack = day >= 5 ? 1 : 2;
-  const ref = new Date(now.getFullYear(), now.getMonth() - monthsBack, 1, 12, 0, 0, 0);
+  const ref = new Date(year, monthIdx - monthsBack, 1, 12, 0, 0, 0);
   return `${ref.getFullYear()}-${String(ref.getMonth() + 1).padStart(2, '0')}`;
 }
 
@@ -260,7 +271,7 @@ export function archiveAndPurgeExpiredMonths(
 
   for (const p of expiredPicks) {
     // Only standard settled picks contribute to monthly recap cards & global stats
-    if (p.pickType === 'perso' || Boolean(p.imageUrl)) continue;
+    if (!isStandardBetPick(p)) continue;
     if (!isPickSettled(p.status)) continue;
 
     const parsedDate = getLocalMonthAndDay(p.dateTime);
@@ -299,10 +310,10 @@ export function archiveAndPurgeExpiredMonths(
       if (won) bucket.wins += 1;
       else if (lost) bucket.losses += 1;
       if (won || lost) {
-        bucket.wlMises = (bucket.wlMises || 0) + p.stakeUnits;
+        bucket.wlMises = roundEuroCents((bucket.wlMises || 0) + p.stakeUnits);
       }
     }
-    bucket.profit += profit;
+    bucket.profit = roundEuroCents(bucket.profit + profit);
     if (p.odds && p.odds > 1) {
       bucket.oddsSum = (bucket.oddsSum || 0) + p.odds;
       bucket.oddsCount = (bucket.oddsCount || 0) + 1;
@@ -315,6 +326,9 @@ export function archiveAndPurgeExpiredMonths(
         wins: 0,
         losses: 0,
         profit: 0,
+        wlMises: 0,
+        oddsSum: 0,
+        oddsCount: 0,
         recentOutcomes: [],
       };
     }
@@ -322,7 +336,14 @@ export function archiveAndPurgeExpiredMonths(
     spStat.count += 1;
     if (won) spStat.wins += 1;
     else if (lost) spStat.losses += 1;
-    spStat.profit += profit;
+    if (!isVoid && (won || lost)) {
+      spStat.wlMises = roundEuroCents((spStat.wlMises || 0) + p.stakeUnits);
+    }
+    if (p.odds && p.odds > 1) {
+      spStat.oddsSum = (spStat.oddsSum || 0) + p.odds;
+      spStat.oddsCount = (spStat.oddsCount || 0) + 1;
+    }
+    spStat.profit = roundEuroCents(spStat.profit + profit);
     spStat.recentOutcomes.push({ ts: parsedDate.ts, won });
     spStat.recentOutcomes.sort((a, b) => a.ts - b.ts);
     if (spStat.recentOutcomes.length > 10) {
@@ -333,7 +354,7 @@ export function archiveAndPurgeExpiredMonths(
       bucket.days[parsedDate.dayNum] = { count: 0, profit: 0, bySport: {} };
     }
     bucket.days[parsedDate.dayNum].count += 1;
-    bucket.days[parsedDate.dayNum].profit += profit;
+    bucket.days[parsedDate.dayNum].profit = roundEuroCents(bucket.days[parsedDate.dayNum].profit + profit);
     const mainSport = classifyPickSport(p);
     if (!bucket.days[parsedDate.dayNum].bySport) {
       bucket.days[parsedDate.dayNum].bySport = {};
@@ -342,7 +363,9 @@ export function archiveAndPurgeExpiredMonths(
       bucket.days[parsedDate.dayNum].bySport![mainSport] = { count: 0, profit: 0 };
     }
     bucket.days[parsedDate.dayNum].bySport![mainSport]!.count += 1;
-    bucket.days[parsedDate.dayNum].bySport![mainSport]!.profit += profit;
+    bucket.days[parsedDate.dayNum].bySport![mainSport]!.profit = roundEuroCents(
+      bucket.days[parsedDate.dayNum].bySport![mainSport]!.profit + profit
+    );
   }
 
   saveSeasonArchives(archiveStore);
@@ -403,7 +426,16 @@ export function mergeArchivedMonthForScope(
   const emptySports = {} as Record<DetailedSportCategory, ArchivedSportStat>;
   const allSports: DetailedSportCategory[] = ALL_DETAILED_SPORTS;
   for (const s of allSports) {
-    emptySports[s] = { count: 0, wins: 0, losses: 0, profit: 0, recentOutcomes: [] };
+    emptySports[s] = {
+      count: 0,
+      wins: 0,
+      losses: 0,
+      profit: 0,
+      wlMises: 0,
+      oddsSum: 0,
+      oddsCount: 0,
+      recentOutcomes: [],
+    };
   }
 
   const summary: ResolvedMonthSummary = {
@@ -428,8 +460,8 @@ export function mergeArchivedMonthForScope(
     summary.totalSettled += b.settledCount;
     summary.wins += b.wins;
     summary.losses += b.losses;
-    summary.profit += b.profit;
-    summary.wlMises += b.wlMises || 0;
+    summary.profit = roundEuroCents(summary.profit + b.profit);
+    summary.wlMises = roundEuroCents(summary.wlMises + (b.wlMises || 0));
     summary.oddsSum += b.oddsSum || 0;
     summary.oddsCount += b.oddsCount || 0;
 
@@ -439,7 +471,10 @@ export function mergeArchivedMonthForScope(
       summary.sports[s].count += sp.count;
       summary.sports[s].wins += sp.wins;
       summary.sports[s].losses += sp.losses;
-      summary.sports[s].profit += sp.profit;
+      summary.sports[s].profit = roundEuroCents(summary.sports[s].profit + sp.profit);
+      summary.sports[s].wlMises = roundEuroCents((summary.sports[s].wlMises || 0) + (sp.wlMises || 0));
+      summary.sports[s].oddsSum = (summary.sports[s].oddsSum || 0) + (sp.oddsSum || 0);
+      summary.sports[s].oddsCount = (summary.sports[s].oddsCount || 0) + (sp.oddsCount || 0);
       summary.sports[s].recentOutcomes.push(...sp.recentOutcomes);
     }
 
@@ -449,7 +484,7 @@ export function mergeArchivedMonthForScope(
         summary.days[dayNum] = { count: 0, profit: 0, bySport: {} };
       }
       summary.days[dayNum].count += dayVal.count;
-      summary.days[dayNum].profit += dayVal.profit;
+      summary.days[dayNum].profit = roundEuroCents(summary.days[dayNum].profit + dayVal.profit);
       if (dayVal.bySport) {
         if (!summary.days[dayNum].bySport) {
           summary.days[dayNum].bySport = {};
@@ -462,7 +497,9 @@ export function mergeArchivedMonthForScope(
             summary.days[dayNum].bySport![spKey] = { count: 0, profit: 0 };
           }
           summary.days[dayNum].bySport![spKey]!.count += spVal.count;
-          summary.days[dayNum].bySport![spKey]!.profit += spVal.profit;
+          summary.days[dayNum].bySport![spKey]!.profit = roundEuroCents(
+            summary.days[dayNum].bySport![spKey]!.profit + spVal.profit
+          );
         }
       }
     }
@@ -488,7 +525,18 @@ export interface GlobalArchiveTotals {
   wlMises: number;
   oddsSum: number;
   oddsCount: number;
-  byMainSport: Record<MainSportCategory, { count: number; wins: number; losses: number; profit: number }>;
+  byMainSport: Record<
+    MainSportCategory,
+    {
+      count: number;
+      wins: number;
+      losses: number;
+      profit: number;
+      wlMises: number;
+      oddsSum: number;
+      oddsCount: number;
+    }
+  >;
   byDetailedSport: Record<DetailedSportCategory, ArchivedSportStat>;
 }
 
@@ -501,14 +549,23 @@ export function summarizeArchivedMonths(
   const detailedKeys: DetailedSportCategory[] = ALL_DETAILED_SPORTS;
   const byDetailedSport = {} as Record<DetailedSportCategory, ArchivedSportStat>;
   for (const dk of detailedKeys) {
-    byDetailedSport[dk] = { count: 0, wins: 0, losses: 0, profit: 0, recentOutcomes: [] };
+    byDetailedSport[dk] = {
+      count: 0,
+      wins: 0,
+      losses: 0,
+      profit: 0,
+      wlMises: 0,
+      oddsSum: 0,
+      oddsCount: 0,
+      recentOutcomes: [],
+    };
   }
 
-  const byMainSport: Record<MainSportCategory, { count: number; wins: number; losses: number; profit: number }> = {
-    Foot: { count: 0, wins: 0, losses: 0, profit: 0 },
-    Basket: { count: 0, wins: 0, losses: 0, profit: 0 },
-    Tennis: { count: 0, wins: 0, losses: 0, profit: 0 },
-    Multisport: { count: 0, wins: 0, losses: 0, profit: 0 },
+  const byMainSport: GlobalArchiveTotals['byMainSport'] = {
+    Foot: { count: 0, wins: 0, losses: 0, profit: 0, wlMises: 0, oddsSum: 0, oddsCount: 0 },
+    Basket: { count: 0, wins: 0, losses: 0, profit: 0, wlMises: 0, oddsSum: 0, oddsCount: 0 },
+    Tennis: { count: 0, wins: 0, losses: 0, profit: 0, wlMises: 0, oddsSum: 0, oddsCount: 0 },
+    Multisport: { count: 0, wins: 0, losses: 0, profit: 0, wlMises: 0, oddsSum: 0, oddsCount: 0 },
   };
 
   const totals: GlobalArchiveTotals = {
@@ -536,8 +593,8 @@ export function summarizeArchivedMonths(
       totals.totalSettled += merged.totalSettled;
       totals.wins += merged.wins;
       totals.losses += merged.losses;
-      totals.profit += merged.profit;
-      totals.wlMises += merged.wlMises;
+      totals.profit = roundEuroCents(totals.profit + merged.profit);
+      totals.wlMises = roundEuroCents(totals.wlMises + merged.wlMises);
       totals.oddsSum += merged.oddsSum;
       totals.oddsCount += merged.oddsCount;
 
@@ -547,7 +604,12 @@ export function summarizeArchivedMonths(
         byDetailedSport[dk].count += sp.count;
         byDetailedSport[dk].wins += sp.wins;
         byDetailedSport[dk].losses += sp.losses;
-        byDetailedSport[dk].profit += sp.profit;
+        byDetailedSport[dk].profit = roundEuroCents(byDetailedSport[dk].profit + sp.profit);
+        byDetailedSport[dk].wlMises = roundEuroCents(
+          (byDetailedSport[dk].wlMises || 0) + (sp.wlMises || 0)
+        );
+        byDetailedSport[dk].oddsSum = (byDetailedSport[dk].oddsSum || 0) + (sp.oddsSum || 0);
+        byDetailedSport[dk].oddsCount = (byDetailedSport[dk].oddsCount || 0) + (sp.oddsCount || 0);
         byDetailedSport[dk].recentOutcomes.push(...sp.recentOutcomes);
 
         const mainCat: MainSportCategory =
@@ -556,7 +618,12 @@ export function summarizeArchivedMonths(
         byMainSport[mainCat].count += sp.count;
         byMainSport[mainCat].wins += sp.wins;
         byMainSport[mainCat].losses += sp.losses;
-        byMainSport[mainCat].profit += sp.profit;
+        byMainSport[mainCat].profit = roundEuroCents(byMainSport[mainCat].profit + sp.profit);
+        byMainSport[mainCat].wlMises = roundEuroCents(
+          byMainSport[mainCat].wlMises + (sp.wlMises || 0)
+        );
+        byMainSport[mainCat].oddsSum += sp.oddsSum || 0;
+        byMainSport[mainCat].oddsCount += sp.oddsCount || 0;
       }
     }
   }
