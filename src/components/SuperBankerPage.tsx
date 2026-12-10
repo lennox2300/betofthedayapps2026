@@ -497,8 +497,12 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
         }`}
       >
         <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-          {/* Vignette capture (cliquable si réglé, sans bouton superposé en bas) */}
-          <div className="relative w-full sm:w-[132px] min-h-[110px] sm:min-h-0 sm:h-[94px] rounded-lg bg-[#09090b] border border-[#27272c] overflow-hidden shrink-0 flex items-center justify-center">
+          {/* Vignette capture (cliquable si réglé, compacte sur les images fines) */}
+          <div
+            className={`relative w-full sm:w-[132px] rounded-lg bg-[#09090b] border border-[#27272c] overflow-hidden shrink-0 flex items-center justify-center ${
+              isLockedTicket || !ticket.imageUrl ? 'min-h-[110px] sm:h-[94px]' : ''
+            }`}
+          >
             {ticket.imageUrl ? (
               <>
                 {ticket.imageUrl === '__LOCKED_VIP__' ? (
@@ -510,7 +514,7 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
                     referrerPolicy="no-referrer"
                     draggable={false}
                     onClick={!isLockedTicket ? () => setZoomImageUrl(ticket.imageUrl) : undefined}
-                    className={`w-full h-auto max-h-[520px] sm:h-full object-contain transition ${
+                    className={`block w-full h-auto max-h-[420px] sm:max-h-[110px] object-contain transition ${
                       isLockedTicket
                         ? 'blur-[8px] scale-105 opacity-60 pointer-events-none'
                         : 'cursor-zoom-in'
@@ -758,10 +762,10 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
             <div
               className={
                 group.tickets.length === 1
-                  ? 'grid grid-cols-1 max-w-md mx-auto'
+                  ? 'grid grid-cols-1 max-w-md mx-auto items-start'
                   : group.tickets.length === 2
-                  ? 'grid grid-cols-2 gap-4'
-                  : 'grid grid-cols-2 xl:grid-cols-3 gap-4'
+                  ? 'grid grid-cols-2 gap-4 items-start'
+                  : 'grid grid-cols-2 xl:grid-cols-3 gap-4 items-start'
               }
             >
               {group.tickets.map((ticket) => {
@@ -827,7 +831,7 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
                         <div
                           className={
                             group.tickets.length > 1
-                              ? 'w-full h-[240px] rounded-xl overflow-hidden bg-[#09090b] border border-[#27272c] shadow-[0_6px_18px_rgba(0,0,0,0.4)] flex items-center justify-center'
+                              ? 'w-full rounded-xl overflow-hidden bg-[#09090b] border border-[#27272c] shadow-[0_6px_18px_rgba(0,0,0,0.4)] flex items-center justify-center'
                               : 'w-fit max-w-full mx-auto rounded-xl overflow-hidden bg-[#09090b] border border-[#27272c] shadow-[0_6px_18px_rgba(0,0,0,0.4)]'
                           }
                         >
@@ -839,7 +843,7 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
                             onClick={() => setZoomImageUrl(ticket.imageUrl)}
                             className={
                               group.tickets.length > 1
-                                ? 'block w-full h-full object-contain cursor-zoom-in'
+                                ? 'block w-full h-auto max-h-[320px] object-contain cursor-zoom-in'
                                 : 'block w-auto max-w-full max-h-[380px] object-contain cursor-zoom-in'
                             }
                           />
@@ -851,7 +855,7 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
                       </div>
                     )}
 
-                    <div className="mt-auto pt-2 border-t border-[#27272c] flex items-center justify-between gap-2 mono tabular-nums">
+                    <div className="pt-2 border-t border-[#27272c] flex items-center justify-between gap-2 mono tabular-nums">
                       <div className="flex items-center gap-2.5 text-[11.5px]">
                         <span className="inline-flex items-center gap-1 text-[#cbd5e1]">
                           <CoteLabelIcon />
@@ -1366,7 +1370,7 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
             className={
               liveBankers.length === 1
                 ? 'grid grid-cols-1 max-w-2xl mx-auto gap-3 lg:gap-4 items-start'
-                : 'grid grid-cols-1 lg:grid-cols-2 gap-3 lg:gap-4 items-stretch'
+                : 'grid grid-cols-1 lg:grid-cols-2 gap-3 lg:gap-4 items-start'
             }
           >
             {liveBankers.map((ticket) => {
@@ -1380,7 +1384,7 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
                   key={ticket.id}
                   className={`rounded-2xl bg-[#151518] border border-[#fbbf24]/50 p-4 sm:p-5 lg:p-4 shadow-[0_8px_28px_rgba(0,0,0,0.35)] ${
                     isMultiLive
-                      ? 'lg:w-full lg:h-full lg:flex lg:flex-col'
+                      ? 'lg:w-full lg:flex lg:flex-col'
                       : 'lg:w-fit lg:max-w-full lg:mx-auto'
                   }`}
                 >
@@ -1439,7 +1443,11 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
                         )}
                       </div>
 
-                      <div className="relative w-full rounded-xl overflow-hidden bg-[#09090b] border border-[#27272c] flex items-center justify-center min-h-[240px]">
+                      <div
+                        className={`relative w-full rounded-xl overflow-hidden bg-[#09090b] border border-[#27272c] flex items-center justify-center ${
+                          isLockedTicket ? 'min-h-[240px]' : ''
+                        }`}
+                      >
                         {ticket.imageUrl === '__LOCKED_VIP__' ? (
                           <div className="w-full h-[240px] md:h-[300px] bg-gradient-to-br from-[#1d1d24] via-[#111115] to-[#2b2109] opacity-90" />
                         ) : (
@@ -1449,7 +1457,7 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
                             referrerPolicy="no-referrer"
                             draggable={false}
                             onClick={!isLockedTicket ? () => setZoomImageUrl(ticket.imageUrl) : undefined}
-                            className={`w-full max-h-[640px] md:max-h-[480px] object-contain mx-auto transition duration-200 ${
+                            className={`block w-full h-auto max-h-[640px] md:max-h-[480px] object-contain mx-auto transition duration-200 ${
                               isLockedTicket
                                 ? 'blur-[10px] scale-[1.03] select-none pointer-events-none opacity-65'
                                 : 'cursor-zoom-in'
@@ -1498,7 +1506,7 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
                   </div>
 
                   {/* VERSION PC (>= lg) : Titre, Cote/Mise, date abrégée et VIP resserrés au plus près au-dessus de la capture */}
-                  <div className="hidden lg:flex lg:flex-col lg:h-full gap-2.5">
+                  <div className="hidden lg:flex lg:flex-col gap-2.5">
                     <div className="flex items-center justify-center gap-3 border-b border-[#27272c] pb-2.5 min-w-0 shrink-0">
                       <div className="flex items-center gap-1.5 min-w-0">
                         {renderSportIcon(ticket.sport, 'sm')}
@@ -1591,7 +1599,13 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
                     ) : (
                       <div
                         className={`relative rounded-xl overflow-hidden bg-[#09090b] border border-[#27272c] shadow-[0_8px_24px_rgba(0,0,0,0.45)] flex items-center justify-center ${
-                          isMultiLive ? 'w-full h-[270px]' : 'w-fit max-w-full mx-auto'
+                          isLockedTicket
+                            ? isMultiLive
+                              ? 'w-full min-h-[240px]'
+                              : 'w-full max-w-[420px] mx-auto min-h-[240px]'
+                            : isMultiLive
+                            ? 'w-full'
+                            : 'w-fit max-w-full mx-auto'
                         }`}
                       >
                         <img
@@ -1601,7 +1615,7 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
                           draggable={false}
                           onClick={!isLockedTicket ? () => setZoomImageUrl(ticket.imageUrl) : undefined}
                           className={`block object-contain transition duration-200 ${
-                            isMultiLive ? 'w-full h-full' : 'w-auto max-w-full max-h-[480px]'
+                            isMultiLive ? 'w-full h-auto max-h-[340px]' : 'w-auto max-w-full max-h-[480px]'
                           } ${
                             isLockedTicket
                               ? 'blur-[10px] scale-[1.03] select-none pointer-events-none opacity-65'
