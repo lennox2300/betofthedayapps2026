@@ -263,25 +263,54 @@ export function compareDateTimesDayDescTimeAsc(
   return getPickTimestamp(aIso, aFallback) - getPickTimestamp(bIso, bFallback);
 }
 
-export function comparePicksChronologicalAsc(
-  a: { dateTime?: string },
-  b: { dateTime?: string }
+export function getPagedFormCount(
+  totalCount: number,
+  maxSlots: number = 10,
+  restartAt: number = 6
 ): number {
-  return compareDateTimesAsc(a.dateTime, b.dateTime);
+  if (totalCount <= 0) return 0;
+  if (totalCount <= maxSlots) return totalCount;
+  const cycleLen = Math.max(1, maxSlots - restartAt + 1);
+  return ((totalCount - (maxSlots + 1)) % cycleLen) + restartAt;
+}
+
+export function slicePagedFormSequence<T>(
+  items: T[],
+  totalCount?: number,
+  maxSlots: number = 10,
+  restartAt: number = 6
+): T[] {
+  const effectiveTotal =
+    typeof totalCount === 'number' && totalCount > items.length ? totalCount : items.length;
+  const visibleCount = getPagedFormCount(effectiveTotal, maxSlots, restartAt);
+  return visibleCount > 0 ? items.slice(-visibleCount) : [];
+}
+
+export function comparePicksChronologicalAsc(
+  a: { dateTime?: string; id?: string },
+  b: { dateTime?: string; id?: string }
+): number {
+  const diff = compareDateTimesAsc(a.dateTime, b.dateTime);
+  if (diff !== 0) return diff;
+  return (a.id || '').localeCompare(b.id || '');
 }
 
 export function comparePicksChronologicalDesc(
-  a: { dateTime?: string; createdAt?: string },
-  b: { dateTime?: string; createdAt?: string }
+  a: { dateTime?: string; createdAt?: string; id?: string },
+  b: { dateTime?: string; createdAt?: string; id?: string }
 ): number {
-  return compareDateTimesDesc(a.dateTime, b.dateTime, a.createdAt, b.createdAt);
+  const diff = compareDateTimesDesc(a.dateTime, b.dateTime, a.createdAt, b.createdAt);
+  if (diff !== 0) return diff;
+  return (b.id || '').localeCompare(a.id || '');
 }
 
 export function comparePicksDayDescTimeAsc(
-  a: { dateTime?: string },
-  b: { dateTime?: string }
+  a: { dateTime?: string; id?: string },
+  b: { dateTime?: string; id?: string }
 ): number {
-  return compareDateTimesDayDescTimeAsc(a.dateTime, b.dateTime);
+  const diff = compareDateTimesDayDescTimeAsc(a.dateTime, b.dateTime);
+  if (diff !== 0) return diff;
+  return (a.id || '').localeCompare(b.id || '');
 }
 
 export function sortPickSelectionsChronological(

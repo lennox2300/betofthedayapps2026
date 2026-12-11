@@ -1,10 +1,11 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Broadcast, Pick, SportAgent } from '../types';
 import { UniverseNewsTab } from './UniverseNewsTab';
 import { UniverseRubriqueId } from './TipsterUniverse';
 import { isStandardBetPick } from '../utils/pickDisplay';
 import { ArrowLeft } from 'lucide-react';
 import { useSiteConfig } from '../utils/siteBranding';
+import { MAIN_TAB_PATHS } from '../utils/seo';
 
 type NewsAuthorFilter = 'ALL' | 'VIP';
 
@@ -40,6 +41,11 @@ export const NewsHubPage: React.FC<NewsHubPageProps> = ({
 }) => {
   const siteConfig = useSiteConfig();
   const [authorFilter, setAuthorFilter] = useState<NewsAuthorFilter>('ALL');
+  const [openArticleId, setOpenArticleId] = useState<string | null>(null);
+  const pushedArticleHistoryRef = useRef(false);
+  const suppressNextPopScrollRef = useRef(false);
+  const openArticleIdRef = useRef<string | null>(null);
+  openArticleIdRef.current = openArticleId;
 
   const activeColor = useMemo(
     () => NEWS_FILTERS.find((f) => f.id === authorFilter)?.color || '#ffffff',
@@ -81,6 +87,65 @@ export const NewsHubPage: React.FC<NewsHubPageProps> = ({
     return `Bonjour, ${weekday} ${dateStr}`;
   }, []);
 
+  const scrollNewsTop = useCallback(() => {
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }, []);
+
+  // Synchronise le bouton retour téléphone/navigateur quand un article est ouvert
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handlePopState = (event: PopStateEvent) => {
+      if (openArticleIdRef.current && !event.state?.newsArticleOpen) {
+        pushedArticleHistoryRef.current = false;
+        setOpenArticleId(null);
+        if (suppressNextPopScrollRef.current) {
+          suppressNextPopScrollRef.current = false;
+        } else {
+          scrollNewsTop();
+        }
+      }
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [scrollNewsTop]);
+
+  const handleOpenArticleIdChange = useCallback((nextId: string | null) => {
+    if (nextId === openArticleIdRef.current) return;
+    setOpenArticleId(nextId);
+
+    if (typeof window === 'undefined') return;
+    const currentUrl =
+      window.location.pathname === '/'
+        ? MAIN_TAB_PATHS.news
+        : `${window.location.pathname}${window.location.search}`;
+
+    if (nextId !== null) {
+      if (!pushedArticleHistoryRef.current && !window.history.state?.newsArticleOpen) {
+        window.history.pushState({ tab: 'news', newsArticleOpen: true }, '', currentUrl);
+        pushedArticleHistoryRef.current = true;
+      }
+    } else if (pushedArticleHistoryRef.current && window.history.state?.newsArticleOpen) {
+      suppressNextPopScrollRef.current = true;
+      pushedArticleHistoryRef.current = false;
+      window.history.back();
+    }
+  }, []);
+
+  const handleBackToNewsTop = useCallback(() => {
+    setOpenArticleId(null);
+    if (typeof window !== 'undefined' && pushedArticleHistoryRef.current && window.history.state?.newsArticleOpen) {
+      suppressNextPopScrollRef.current = false;
+      pushedArticleHistoryRef.current = false;
+      window.history.back();
+      return;
+    }
+    scrollNewsTop();
+  }, [scrollNewsTop]);
+
+  const hasOpenArticle = openArticleId !== null;
+
   return (
     <div className="w-full space-y-1.5 md:space-y-2.5 lg:space-y-3">
       {/* En-tête unifié (Téléphone, Tablette & PC) : même géométrie exacte que Stats & Super Banker */}
@@ -88,13 +153,13 @@ export const NewsHubPage: React.FC<NewsHubPageProps> = ({
         <div className="flex items-center gap-1.5 md:gap-2.5 lg:gap-3 min-w-0 shrink-0">
           <button
             type="button"
-            onClick={onBackHome}
-            title="Retour à l'accueil"
-            aria-label="Retour à l'accueil"
+            onClick={hasOpenArticle ? handleBackToNewsTop : onBackHome}
+            title={hasOpenArticle ? "Retour au début d'Actualités" : "Retour à l'accueil"}
+            aria-label={hasOpenArticle ? "Retour au début d'Actualités" : "Retour à l'accueil"}
             className="w-[28px] h-[28px] md:w-auto md:min-h-[34px] lg:min-h-[36px] md:px-3 rounded-lg md:rounded-xl bg-[#0e0e11] hover:bg-[#1d1d21] border border-[#313137] text-[#e8edf5] text-[12px] lg:text-[12.5px] font-extrabold inline-flex items-center justify-center gap-1.5 transition cursor-pointer shrink-0"
           >
             <ArrowLeft size={14} strokeWidth={2.75} />
-            <span className="hidden md:inline">Accueil</span>
+            <span className="hidden md:inline">{hasOpenArticle ? 'Actualités' : 'Accueil'}</span>
           </button>
 
           <div className="inline-flex items-center gap-0.5 md:gap-1 p-[2px] md:p-[3px] rounded-lg md:rounded-xl bg-[#0e0e11] border border-[#27272c] shrink-0">
@@ -161,6 +226,9 @@ export const NewsHubPage: React.FC<NewsHubPageProps> = ({
           onOpenRegister={onOpenRegister}
           onNavigateToPick={onNavigateToPick}
           onSelectTipster={onSelectTipster}
+          openId={openArticleId}
+          onOpenIdChange={handleOpenArticleIdChange}
+          onBackToNewsTop={handleBackToNewsTop}
         />
       </section>
     </div>

@@ -14,6 +14,7 @@ import {
 } from '../utils/superBankerArchive';
 import { getSuperBankerSportMeta } from '../utils/superBankerUtils';
 import { getSeasonInfoForMonthKey } from '../utils/seasonArchive';
+import { slicePagedFormSequence } from '../utils/pickDisplay';
 import { UsSportIcon } from './UsSportIcon';
 
 interface SuperBankerRecapCardsProps {
@@ -114,7 +115,7 @@ export const SuperBankerRecapCards: React.FC<SuperBankerRecapCardsProps> = ({
       const sp = leftStats.bySport[sKey];
       const wl = sp.wins + sp.losses;
       const winrate = wl > 0 ? Math.round((sp.wins / wl) * 100) : 0;
-      const recentForm = sp.recentOutcomes.slice(-10);
+      const recentForm = slicePagedFormSequence(sp.recentOutcomes, sp.count, 10, 6);
       return {
         key: sKey,
         sport: sKey === 'sport_us' ? 'Multisport' : meta.label,

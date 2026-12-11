@@ -5,6 +5,7 @@ import { DB_UPDATED_EVENT } from '../utils/supabaseSync';
 import { MonthlyRecapCards } from './MonthlyRecapCards';
 import { InteractiveCurveChart, CurveDataPoint } from './InteractiveCurveChart';
 import {
+  ALL_DETAILED_SPORTS,
   CORE_DETAILED_SPORTS,
   DYNAMIC_DETAILED_SPORTS,
   PUBLIC_DETAILED_SPORTS,
@@ -15,8 +16,11 @@ import {
 } from '../utils/sportUtils';
 import {
   RubriqueKey,
+  comparePicksChronologicalAsc,
+  comparePicksChronologicalDesc,
   formatCompactExactEuro,
   getParisMonthKey,
+  getPickOutcomeCode,
   isPickLost as isLostUtil,
   isPickWon as isWonUtil,
   isPickVoid as isVoidUtil,
@@ -25,7 +29,11 @@ import {
   getPickProfit as getProfitUtil,
   roundEuroCents,
 } from '../utils/pickDisplay';
-import { loadSeasonArchives, summarizeArchivedMonths } from '../utils/seasonArchive';
+import {
+  loadSeasonArchives,
+  resolveArchivedOutcome,
+  summarizeArchivedMonths,
+} from '../utils/seasonArchive';
 import { TrendingUp, BarChart3 } from 'lucide-react';
 import { VipBadgeIcon } from './VipBadgeIcon';
 
@@ -117,7 +125,7 @@ export const TipsterUniverse: React.FC<TipsterUniverseProps> = ({
   const settledUniversePicks = useMemo(() => {
     return rubriqueAllPicks
       .filter((p) => isPickSettled(p.status))
-      .sort((a, b) => new Date(b.dateTime).getTime() - new Date(a.dateTime).getTime());
+      .sort(comparePicksChronologicalDesc);
   }, [rubriqueAllPicks]);
 
   const initialBankrollTotal = initialBankrolls[rubrique]?.total || 8000;
@@ -154,10 +162,33 @@ export const TipsterUniverse: React.FC<TipsterUniverseProps> = ({
     const spaceAdjustment = rubrique === 'VIP' ? bankrollAdjustments.VIP : bankrollAdjustments.PUBLIC;
     const currentBankroll = roundEuroCents(initialBankrollTotal + spaceAdjustment + profit);
 
-    const recentForm = wlPicks
-      .slice(0, 10)
-      .reverse()
-      .map((p) => ({ id: p.id, won: isPickWon(p.status) }));
+    const archivedSportKeys =
+      rubrique === 'PUBLIC' ? PUBLIC_DETAILED_SPORTS : ALL_DETAILED_SPORTS;
+    const liveChronoOutcomes = [...settledUniversePicks]
+      .sort(comparePicksChronologicalAsc)
+      .map((p) => {
+        const code = getPickOutcomeCode(p.status);
+        const outcome: 'W' | 'L' | 'V' = code === 'W' ? 'W' : code === 'L' ? 'L' : 'V';
+        return {
+          ts: new Date(p.dateTime).getTime() || 0,
+          id: p.id,
+          outcome,
+        };
+      });
+    const archivedChronoOutcomes = archivedSportKeys.flatMap((sk) =>
+      (archivedTotals.byDetailedSport[sk]?.recentOutcomes || []).map((o, idx) => ({
+        ts: o.ts,
+        id: o.id || `arch-${sk}-${idx}`,
+        outcome: resolveArchivedOutcome(o),
+      }))
+    );
+    const recentForm = [...archivedChronoOutcomes, ...liveChronoOutcomes]
+      .sort((a, b) => a.ts - b.ts || a.id.localeCompare(b.id))
+      .slice(-10)
+      .map((item, idx) => ({
+        id: `${item.id}-${idx}-${item.ts}`,
+        outcome: item.outcome,
+      }));
 
     // Current active streak computed from latest results (W / L)
     let streakLabel = '—';
@@ -208,9 +239,7 @@ export const TipsterUniverse: React.FC<TipsterUniverseProps> = ({
       const sportSettled = settledUniversePicks.filter(
         (p) => classifyDetailedPickSport(p) === sportKey
       );
-      const chronoSettled = [...sportSettled].sort(
-        (a, b) => new Date(a.dateTime).getTime() - new Date(b.dateTime).getTime()
-      );
+      const chronoSettled = [...sportSettled].sort(comparePicksChronologicalAsc);
       const archSport = archivedTotals.byDetailedSport[sportKey];
 
       const initialSportBk = bankrollMap.total || 8000;
@@ -263,9 +292,27 @@ export const TipsterUniverse: React.FC<TipsterUniverseProps> = ({
       }
 
       const combinedForm = [
-        ...archSport.recentOutcomes.map((o, i) => ({ id: `arch-${sportKey}-${i}`, won: o.won })),
-        ...chronoSettled.map((p) => ({ id: p.id, won: isPickWon(p.status) })),
-      ].slice(-10);
+        ...archSport.recentOutcomes.map((o, i) => ({
+          ts: o.ts,
+          id: o.id || `arch-${sportKey}-${i}`,
+          outcome: resolveArchivedOutcome(o),
+        })),
+        ...chronoSettled.map((p) => {
+          const code = getPickOutcomeCode(p.status);
+          const outcome: 'W' | 'L' | 'V' = code === 'W' ? 'W' : code === 'L' ? 'L' : 'V';
+          return {
+            ts: new Date(p.dateTime).getTime() || 0,
+            id: p.id,
+            outcome,
+          };
+        }),
+      ]
+        .sort((a, b) => a.ts - b.ts || a.id.localeCompare(b.id))
+        .slice(-10)
+        .map((item, idx) => ({
+          id: `${sportKey}-${item.id}-${idx}-${item.ts}`,
+          outcome: item.outcome,
+        }));
 
       return {
         sportKey,
@@ -570,12 +617,22 @@ export const TipsterUniverse: React.FC<TipsterUniverseProps> = ({
                   {universeStats.recentForm.map((rf) => (
                     <span
                       key={rf.id}
-                      title={rf.won ? 'Win (Gagné)' : 'Loss (Perdu)'}
+                      title={
+                        rf.outcome === 'W'
+                          ? 'Win (Gagné)'
+                          : rf.outcome === 'L'
+                          ? 'Loss (Perdu)'
+                          : 'Remboursé (Void)'
+                      }
                       className={`inline-flex items-center justify-center mono text-[12px] md:text-[13px] font-black leading-none ${
-                        rf.won ? 'text-emerald-400' : 'text-red-400'
+                        rf.outcome === 'W'
+                          ? 'text-emerald-400'
+                          : rf.outcome === 'L'
+                          ? 'text-red-400'
+                          : 'text-[#cbd5e1]'
                       }`}
                     >
-                      {rf.won ? 'W' : 'L'}
+                      {rf.outcome}
                     </span>
                   ))}
                 </div>
@@ -872,12 +929,22 @@ export const TipsterUniverse: React.FC<TipsterUniverseProps> = ({
                       {sp.recentForm.map((rf) => (
                         <span
                           key={rf.id}
-                          title={rf.won ? 'Win' : 'Loss'}
+                          title={
+                            rf.outcome === 'W'
+                              ? 'Win (Gagné)'
+                              : rf.outcome === 'L'
+                              ? 'Loss (Perdu)'
+                              : 'Remboursé (Void)'
+                          }
                           className={`inline-flex items-center justify-center mono text-[10.5px] font-black leading-none ${
-                            rf.won ? 'text-emerald-400' : 'text-red-400'
+                            rf.outcome === 'W'
+                              ? 'text-emerald-400'
+                              : rf.outcome === 'L'
+                              ? 'text-red-400'
+                              : 'text-[#cbd5e1]'
                           }`}
                         >
-                          {rf.won ? 'W' : 'L'}
+                          {rf.outcome}
                         </span>
                       ))}
                     </div>
@@ -901,12 +968,22 @@ export const TipsterUniverse: React.FC<TipsterUniverseProps> = ({
                     {sp.recentForm.map((rf) => (
                       <span
                         key={rf.id}
-                        title={rf.won ? 'Win' : 'Loss'}
+                        title={
+                          rf.outcome === 'W'
+                            ? 'Win (Gagné)'
+                            : rf.outcome === 'L'
+                            ? 'Loss (Perdu)'
+                            : 'Remboursé (Void)'
+                        }
                         className={`inline-flex items-center justify-center mono text-[11.5px] font-black leading-none ${
-                          rf.won ? 'text-emerald-400' : 'text-red-400'
+                          rf.outcome === 'W'
+                            ? 'text-emerald-400'
+                            : rf.outcome === 'L'
+                            ? 'text-red-400'
+                            : 'text-[#cbd5e1]'
                         }`}
                       >
-                        {rf.won ? 'W' : 'L'}
+                        {rf.outcome}
                       </span>
                     ))}
                   </div>

@@ -40,7 +40,7 @@ export interface SuperBankerSportStat {
   voids: number;
   profit: number;
   wlMises: number;
-  recentOutcomes: Array<{ ts: number; outcome: 'W' | 'L' | 'V' }>;
+  recentOutcomes: Array<{ ts: number; outcome: 'W' | 'L' | 'V'; id?: string }>;
 }
 
 export interface SuperBankerDayStat {
@@ -332,8 +332,11 @@ export function archiveSuperBankerItemsIntoStore(
     spStat.recentOutcomes.push({
       ts: parsed.ts,
       outcome: won ? 'W' : lost ? 'L' : 'V',
+      id: item.id,
     });
-    spStat.recentOutcomes.sort((a, b) => a.ts - b.ts);
+    spStat.recentOutcomes.sort(
+      (a, b) => a.ts - b.ts || (a.id || '').localeCompare(b.id || '')
+    );
     if (spStat.recentOutcomes.length > 10) {
       spStat.recentOutcomes = spStat.recentOutcomes.slice(-10);
     }
@@ -461,7 +464,11 @@ export function computeSuperBankerStats(
     else if (isVoid) bySport[sKey].voids += 1;
     if (!isVoid && (won || lost) && stake > 0) bySport[sKey].wlMises += stake;
     bySport[sKey].profit = parseFloat((bySport[sKey].profit + itemProfit).toFixed(2));
-    bySport[sKey].recentOutcomes.push({ ts, outcome: won ? 'W' : lost ? 'L' : 'V' });
+    bySport[sKey].recentOutcomes.push({
+      ts,
+      outcome: won ? 'W' : lost ? 'L' : 'V',
+      id: item.id,
+    });
 
     if (sportFilter !== 'All' && sKey !== normalizeSuperBankerSport(sportFilter)) continue;
 
@@ -522,7 +529,9 @@ export function computeSuperBankerStats(
   }
 
   for (const sKey of ALL_SUPER_BANKER_SPORTS) {
-    bySport[sKey].recentOutcomes.sort((a, b) => a.ts - b.ts);
+    bySport[sKey].recentOutcomes.sort(
+      (a, b) => a.ts - b.ts || (a.id || '').localeCompare(b.id || '')
+    );
     if (bySport[sKey].recentOutcomes.length > 10) {
       bySport[sKey].recentOutcomes = bySport[sKey].recentOutcomes.slice(-10);
     }

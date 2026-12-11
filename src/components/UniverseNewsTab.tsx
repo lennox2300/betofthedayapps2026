@@ -27,6 +27,9 @@ interface UniverseNewsTabProps {
   onOpenRegister: () => void;
   onNavigateToPick?: (pick: Pick) => void;
   onSelectTipster?: (rubriqueId: 'PUBLIC' | 'VIP') => void;
+  openId?: string | null;
+  onOpenIdChange?: (nextId: string | null) => void;
+  onBackToNewsTop?: () => void;
 }
 
 export function normalizeMediaUrl(url: string | undefined): string | undefined {
@@ -225,7 +228,7 @@ type FeedEntry =
 export const UniverseNewsTab: React.FC<UniverseNewsTabProps> = ({
   articles,
   imageTickets = [],
-  agents,
+  agents: _agents,
   picks,
   rubriqueDisplayName,
   accentColor,
@@ -233,9 +236,21 @@ export const UniverseNewsTab: React.FC<UniverseNewsTabProps> = ({
   onOpenRegister,
   onNavigateToPick,
   onSelectTipster,
+  openId: controlledOpenId,
+  onOpenIdChange,
+  onBackToNewsTop,
 }) => {
   const siteConfig = useSiteConfig();
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [internalOpenId, setInternalOpenId] = useState<string | null>(null);
+  const openId = controlledOpenId !== undefined ? controlledOpenId : internalOpenId;
+  const setOpenId = (nextId: string | null) => {
+    if (onOpenIdChange) {
+      onOpenIdChange(nextId);
+    } else {
+      setInternalOpenId(nextId);
+    }
+  };
+  const articleRefs = React.useRef<Record<string, HTMLElement | null>>({});
   const [isDesktopLg, setIsDesktopLg] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.matchMedia('(min-width: 1024px)').matches : false
   );
@@ -262,6 +277,12 @@ export const UniverseNewsTab: React.FC<UniverseNewsTabProps> = ({
     setVisibleCount(isDesktopLg ? 6 : INITIAL_PAGE_SIZE);
     setPlayingVideoId(null);
   }, [rubriqueDisplayName, isDesktopLg]);
+
+  useEffect(() => {
+    if (openId === null && playingVideoId !== null) {
+      setPlayingVideoId(null);
+    }
+  }, [openId, playingVideoId]);
 
   const combinedFeed = useMemo<FeedEntry[]>(() => {
     const articleEntries: FeedEntry[] = articles.map((article) => ({
@@ -294,14 +315,21 @@ export const UniverseNewsTab: React.FC<UniverseNewsTabProps> = ({
 
   const remainingCount = Math.max(0, combinedFeed.length - visibleEntries.length);
 
+  // Règle générale : un seul article ouvert à la fois
   const toggleOpenArticle = (id: string) => {
-    setOpenId((prev) => {
-      const next = prev === id ? null : id;
-      if (next !== playingVideoId) {
-        setPlayingVideoId(null);
-      }
-      return next;
-    });
+    const next = openId === id ? null : id;
+    if (next !== playingVideoId) {
+      setPlayingVideoId(null);
+    }
+    setOpenId(next);
+    if (next) {
+      window.requestAnimationFrame(() => {
+        const el = articleRefs.current[next];
+        if (el) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+      });
+    }
   };
 
   return (
@@ -332,6 +360,9 @@ export const UniverseNewsTab: React.FC<UniverseNewsTabProps> = ({
               return (
                 <article
                   key={entry.id}
+                  ref={(el) => {
+                    articleRefs.current[t.id] = el;
+                  }}
                   className={`p-4 rounded-[12px] bg-[#151518] border border-[#27272c] flex flex-col gap-2.5 min-w-0 lg:h-full ${
                     isOpen ? 'lg:col-span-2 xl:col-span-3' : ''
                   }`}
@@ -452,6 +483,9 @@ export const UniverseNewsTab: React.FC<UniverseNewsTabProps> = ({
             return (
               <article
                 key={article.id}
+                ref={(el) => {
+                  articleRefs.current[article.id] = el;
+                }}
                 style={{
                   borderColor: pinned ? accentColor : undefined,
                 }}
@@ -556,7 +590,7 @@ export const UniverseNewsTab: React.FC<UniverseNewsTabProps> = ({
                           className={
                             isDesktopLg
                               ? 'relative w-full aspect-video rounded-[12px] border border-[#313137] overflow-hidden flex items-center justify-center'
-                              : 'relative w-full max-w-full md:max-w-[520px] aspect-video max-h-[240px] md:max-h-none rounded-[12px] border border-[#313137] overflow-hidden flex items-center justify-center'
+                              : 'relative w-full max-w-full md:max-w-[560px] aspect-video rounded-[12px] border border-[#313137] overflow-hidden flex items-center justify-center'
                           }
                         >
                           {media.kind === 'photo' && (
@@ -567,7 +601,7 @@ export const UniverseNewsTab: React.FC<UniverseNewsTabProps> = ({
                               onError={() =>
                                 setBrokenImages((prev) => ({ ...prev, [article.id]: true }))
                               }
-                              className="w-full h-full object-cover"
+                              className="w-full h-full object-contain bg-[#09090b]"
                             />
                           )}
 
@@ -691,13 +725,13 @@ export const UniverseNewsTab: React.FC<UniverseNewsTabProps> = ({
                     <>
                       {!isOpen ? (
                         <>
-                          {/* Folded Mobile & Tablet (< 1024px) : inchangé — Titre + extrait à gauche, vignette carrée à droite */}
-                          <div className="flex lg:hidden items-start gap-3 md:gap-3.5">
+                          {/* Folded Mobile & Tablet (< 1024px) : Titre + extrait à gauche, vignette agrandie et non rognée à droite */}
+                          <div className="flex lg:hidden items-start gap-2.5 sm:gap-3 md:gap-4">
                             <div className="flex-1 min-w-0 flex flex-col gap-1.5 md:gap-2">
-                              <h5 className="text-[15px] md:text-[16px] font-extrabold leading-[1.35] text-[#e8edf5] break-words">
+                              <h5 className="text-[14.5px] sm:text-[15px] md:text-[16px] font-extrabold leading-[1.35] text-[#e8edf5] break-words">
                                 {article.title}
                               </h5>
-                              <p className="text-[13px] leading-[1.55] text-[#c3ccdb] break-words whitespace-pre-line line-clamp-2">
+                              <p className="text-[12.5px] sm:text-[13px] leading-[1.55] text-[#c3ccdb] break-words whitespace-pre-line line-clamp-2">
                                 {article.content}
                               </p>
                             </div>
@@ -715,19 +749,19 @@ export const UniverseNewsTab: React.FC<UniverseNewsTabProps> = ({
                                       ? 'linear-gradient(135deg,#1f3a3a,#16262b 55%,#2a2f4a)'
                                       : 'linear-gradient(135deg,#4a2330,#1e1a2b 55%,#2a2f4a)',
                                 }}
-                                className="relative flex-none w-[72px] h-[72px] md:w-[112px] md:h-[84px] rounded-[10px] border border-[#313137] overflow-hidden flex items-center justify-center p-0 cursor-pointer"
+                                className="relative flex-none w-[108px] h-[66px] sm:w-[120px] sm:h-[72px] md:w-[176px] md:h-[100px] rounded-[10px] border border-[#313137] overflow-hidden flex items-center justify-center p-0 cursor-pointer"
                               >
                                 {media.kind === 'photo' && (
                                   <img
                                     src={media.src}
                                     alt={article.title}
-                                    width={112}
-                                    height={84}
+                                    width={176}
+                                    height={100}
                                     loading="lazy"
                                     onError={() =>
                                       setBrokenImages((prev) => ({ ...prev, [article.id]: true }))
                                     }
-                                    className="w-full h-full object-cover"
+                                    className="w-full h-full object-contain bg-[#09090b]"
                                   />
                                 )}
 
@@ -737,8 +771,8 @@ export const UniverseNewsTab: React.FC<UniverseNewsTabProps> = ({
                                       <img
                                         src={media.poster}
                                         alt={article.title}
-                                        width={112}
-                                        height={84}
+                                        width={176}
+                                        height={100}
                                         loading="lazy"
                                         onError={() =>
                                           setBrokenImages((prev) => ({
@@ -746,7 +780,7 @@ export const UniverseNewsTab: React.FC<UniverseNewsTabProps> = ({
                                             [`poster_${article.id}`]: true,
                                           }))
                                         }
-                                        className="absolute inset-0 w-full h-full object-cover"
+                                        className="absolute inset-0 w-full h-full object-contain bg-[#09090b]"
                                       />
                                     )}
                                     <span className="relative z-10 w-[26px] h-[26px] md:w-[30px] md:h-[30px] rounded-full bg-black/60 flex items-center justify-center">
@@ -911,8 +945,9 @@ export const UniverseNewsTab: React.FC<UniverseNewsTabProps> = ({
                           </p>
                         </div>
                       ) : (
-                        /* Unfolded on Mobile & Tablet (< 1024px): Title + Text, then 16/9 Media below (unchanged) */
+                        /* Unfolded on Mobile & Tablet (< 1024px): Media in header at top of article, then Title + Text */
                         <>
+                          {expandedMediaBlock}
                           <div className="flex flex-col gap-1.5 md:gap-2">
                             <h5 className="text-[15px] md:text-[16px] font-extrabold leading-[1.35] text-[#e8edf5] break-words">
                               {article.title}
@@ -921,7 +956,6 @@ export const UniverseNewsTab: React.FC<UniverseNewsTabProps> = ({
                               {article.content}
                             </p>
                           </div>
-                          {expandedMediaBlock}
                         </>
                       )}
 
@@ -962,6 +996,16 @@ export const UniverseNewsTab: React.FC<UniverseNewsTabProps> = ({
                         >
                           {liveInfo.label}
                         </a>
+                      )}
+
+                      {isOpen && onBackToNewsTop && (
+                        <button
+                          type="button"
+                          onClick={onBackToNewsTop}
+                          className="min-h-[44px] md:min-h-[40px] lg:min-h-[34px] px-3 rounded-[10px] bg-[#0e0e11] hover:bg-[#1d1d21] border border-[#313137] text-[#e8edf5] text-[12.5px] font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition"
+                        >
+                          <span>← Retour actualités</span>
+                        </button>
                       )}
 
                       <button

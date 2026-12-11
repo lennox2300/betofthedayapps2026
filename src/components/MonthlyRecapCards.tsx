@@ -16,25 +16,30 @@ import {
 } from '../utils/sportUtils';
 import {
   RubriqueKey,
+  comparePicksChronologicalAsc,
   formatCompactExactEuro,
   getCurrentParisMonthKey,
   getParisDateIso,
   getParisMonthKey,
   getParisTodayIso,
+  getPickOutcomeCode,
   getPickProfit,
   isPickLost,
   isPickSettled,
   isPickVoid,
   isPickWon,
   roundEuroCents,
+  slicePagedFormSequence,
 } from '../utils/pickDisplay';
 import {
   ArchivedMonthData,
+  ArchivedOutcomeEntry,
   ArchivedSeasonRecord,
   SeasonArchiveStore,
   getSeasonInfoForMonthKey,
   loadSeasonArchives,
   mergeArchivedMonthForScope,
+  resolveArchivedOutcome,
 } from '../utils/seasonArchive';
 import { useSiteConfig } from '../utils/siteBranding';
 
@@ -227,9 +232,11 @@ export const MonthlyRecapCards: React.FC<MonthlyRecapCardsProps> = ({
         const losses = sp?.losses || 0;
         const winrate = wins + losses > 0 ? Math.round((wins / (wins + losses)) * 100) : 0;
         const profit = sp?.profit || 0;
-        const recentForm = (sp?.recentOutcomes || []).slice(-10).map((o, idx) => ({
-          id: `arch-${sportKey}-${idx}`,
-          won: o.won,
+        const archList: ArchivedOutcomeEntry[] = sp?.recentOutcomes || [];
+        const pagedArch = slicePagedFormSequence(archList, count, 10, 6);
+        const recentForm = pagedArch.map((o, idx) => ({
+          id: o.id || `arch-${sportKey}-${idx}`,
+          outcome: resolveArchivedOutcome(o),
         }));
         return {
           sport: meta.label,
@@ -242,9 +249,7 @@ export const MonthlyRecapCards: React.FC<MonthlyRecapCardsProps> = ({
       }
 
       const sportSettled = leftCardLivePicks.filter((p) => classifyDetailedPickSport(p) === sportKey);
-      const liveChrono = [...sportSettled].sort(
-        (a, b) => new Date(a.dateTime).getTime() - new Date(b.dateTime).getTime()
-      );
+      const liveChrono = [...sportSettled].sort(comparePicksChronologicalAsc);
       const archCount = archivedGlobalExtras.reduce((acc, e) => acc + (e.sports[sportKey]?.count || 0), 0);
       const archWins = archivedGlobalExtras.reduce((acc, e) => acc + (e.sports[sportKey]?.wins || 0), 0);
       const archLosses = archivedGlobalExtras.reduce((acc, e) => acc + (e.sports[sportKey]?.losses || 0), 0);
@@ -260,16 +265,25 @@ export const MonthlyRecapCards: React.FC<MonthlyRecapCardsProps> = ({
       );
 
       const combinedOutcomes = [
-        ...archOutcomes,
-        ...liveChrono.map((p) => ({
-          ts: new Date(p.dateTime).getTime(),
-          won: isPickWon(p.status),
+        ...archOutcomes.map((o, idx) => ({
+          ts: o.ts,
+          id: o.id || `arch-${sportKey}-${idx}`,
+          outcome: resolveArchivedOutcome(o),
         })),
-      ].sort((a, b) => a.ts - b.ts);
+        ...liveChrono.map((p) => {
+          const code = getPickOutcomeCode(p.status);
+          const outcome: 'W' | 'L' | 'V' = code === 'W' ? 'W' : code === 'L' ? 'L' : 'V';
+          return {
+            ts: new Date(p.dateTime).getTime() || 0,
+            id: p.id,
+            outcome,
+          };
+        }),
+      ].sort((a, b) => a.ts - b.ts || a.id.localeCompare(b.id));
 
-      const recentForm = combinedOutcomes.slice(-10).map((o, idx) => ({
-        id: `${sportKey}-${idx}-${o.ts}`,
-        won: o.won,
+      const recentForm = slicePagedFormSequence(combinedOutcomes, count, 10, 6).map((o, idx) => ({
+        id: `${sportKey}-${o.id}-${idx}-${o.ts}`,
+        outcome: o.outcome,
       }));
 
       return {
@@ -555,7 +569,7 @@ export const MonthlyRecapCards: React.FC<MonthlyRecapCardsProps> = ({
 
             <div className="divide-y divide-[#1d1d21] flex-1 flex flex-col justify-between">
               {sportsRows.map((sp) => {
-                const last10 = sp.recentForm.slice(-10);
+                const visibleDots = sp.recentForm;
                 return (
                   <div
                     key={sp.sport}
@@ -605,17 +619,27 @@ export const MonthlyRecapCards: React.FC<MonthlyRecapCardsProps> = ({
                     {!hideSportFormDots && (
                       <div className="flex items-center justify-end gap-[2px] min-[360px]:gap-[3px] sm:gap-[5px]">
                         {Array.from({ length: 10 }).map((_, dotIdx) => {
-                          const item = dotIdx < last10.length ? last10[dotIdx] : null;
+                          const item = dotIdx < visibleDots.length ? visibleDots[dotIdx] : null;
                           return (
                             <span
                               key={dotIdx}
-                              title={item ? (item.won ? 'W' : 'L') : '—'}
+                              title={
+                                !item
+                                  ? '—'
+                                  : item.outcome === 'W'
+                                  ? 'Win (Gagné)'
+                                  : item.outcome === 'L'
+                                  ? 'Loss (Perdu)'
+                                  : 'Remboursé (Void)'
+                              }
                               className={`w-[6px] h-[6px] min-[360px]:w-[7px] min-[360px]:h-[7px] sm:w-[9px] sm:h-[9px] rounded-full shrink-0 ${
                                 !item
                                   ? 'bg-[#27272c]'
-                                  : item.won
+                                  : item.outcome === 'W'
                                   ? 'bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.45)]'
-                                  : 'bg-red-400 shadow-[0_0_6px_rgba(248,113,113,0.45)]'
+                                  : item.outcome === 'L'
+                                  ? 'bg-red-400 shadow-[0_0_6px_rgba(248,113,113,0.45)]'
+                                  : 'bg-slate-400'
                               }`}
                             />
                           );

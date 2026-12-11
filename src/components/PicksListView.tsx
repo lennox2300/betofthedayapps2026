@@ -392,13 +392,6 @@ export const PicksListView: React.FC<PicksListViewProps> = ({
                   {formatEuroSigned(summary.profit)}
                 </strong>
               </div>
-              {maxVisibleItems !== undefined && (
-                <span className="mono text-[11px] font-bold text-[#9aa7bd]">
-                  {overflowArchiveCount > 0 && overflowMonthLabel
-                    ? `${visiblePicks.length} derniers affichés · ${overflowArchiveCount} rangé${overflowArchiveCount > 1 ? 's' : ''} dans ${overflowMonthLabel}`
-                    : `${visiblePicks.length} / ${maxVisibleItems} derniers pronos`}
-                </span>
-              )}
             </div>
           )}
 
@@ -451,17 +444,17 @@ export const PicksListView: React.FC<PicksListViewProps> = ({
           <div className="hidden lg:flex flex-col gap-2">
             <div className="flex flex-wrap items-center justify-between gap-x-2.5 gap-y-2">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-                {/* Statut : Paris joués (défaut historique) + W + L + Void + En attente */}
+                {/* Statut : Paris joués (défaut historique) + W Gagné + L Perdu + V Void + En attente */}
                 <div className="flex flex-wrap items-center gap-1 xl:gap-1.5">
                   <span className="mono text-[10px] tracking-wider text-[#aab6ca] font-bold uppercase mr-0.5">
                     STATUT
                   </span>
                   {([
-                    { id: 'all' as StatusFilter, label: allStatusLabel, count: counts.settled, color: accentColor },
-                    { id: 'W' as StatusFilter, label: 'W · Gagné', count: counts.W, color: '#34d399' },
-                    { id: 'L' as StatusFilter, label: 'L · Perdu', count: counts.L, color: '#f87171' },
-                    { id: 'V' as StatusFilter, label: 'Void', count: counts.V, color: '#94a3b8' },
-                    { id: 'P' as StatusFilter, label: 'En attente', count: counts.P, color: '#fbbf24' },
+                    { id: 'all' as StatusFilter, badgeLetter: '', label: allStatusLabel, count: counts.settled, color: accentColor, fineFramed: false },
+                    { id: 'W' as StatusFilter, badgeLetter: 'W', label: 'Gagné', count: counts.W, color: '#34d399', fineFramed: true },
+                    { id: 'L' as StatusFilter, badgeLetter: 'L', label: 'Perdu', count: counts.L, color: '#f87171', fineFramed: true },
+                    { id: 'V' as StatusFilter, badgeLetter: 'V', label: 'Void', count: counts.V, color: '#94a3b8', fineFramed: true },
+                    { id: 'P' as StatusFilter, badgeLetter: '', label: 'En attente', count: counts.P, color: '#fbbf24', fineFramed: false },
                   ]).map((c) => {
                     const active = statusFilter === c.id;
                     return (
@@ -479,14 +472,25 @@ export const PicksListView: React.FC<PicksListViewProps> = ({
                                 backgroundColor: `${c.color}24`,
                                 color: c.color,
                               }
+                            : c.fineFramed
+                            ? {
+                                borderColor: `${c.color}66`,
+                              }
                             : undefined
                         }
                         className={`min-h-[30px] px-2 xl:px-2.5 rounded-[9px] border text-[11px] xl:text-[11.5px] font-extrabold inline-flex items-center gap-1 xl:gap-1.5 transition cursor-pointer whitespace-nowrap ${
                           active
                             ? ''
+                            : c.fineFramed
+                            ? 'bg-[#0e0e11] text-[#e8edf5] hover:brightness-110'
                             : 'border-[#313137] bg-[#0e0e11] text-[#e8edf5] hover:border-[#52525b]'
                         }`}
                       >
+                        {c.badgeLetter && (
+                          <span className="mono font-black" style={{ color: c.color }}>
+                            {c.badgeLetter}
+                          </span>
+                        )}
                         <span>{c.label}</span>
                         <span className="mono text-[10px] xl:text-[10.5px] opacity-80">{c.count}</span>
                       </button>

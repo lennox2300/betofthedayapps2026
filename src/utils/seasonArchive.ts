@@ -57,6 +57,20 @@ export interface SeasonInfo {
   months: SeasonMonthDescriptor[];
 }
 
+export interface ArchivedOutcomeEntry {
+  ts: number;
+  won?: boolean;
+  outcome?: 'W' | 'L' | 'V';
+  id?: string;
+}
+
+export function resolveArchivedOutcome(entry: ArchivedOutcomeEntry): 'W' | 'L' | 'V' {
+  if (entry.outcome === 'W' || entry.outcome === 'L' || entry.outcome === 'V') {
+    return entry.outcome;
+  }
+  return entry.won ? 'W' : 'L';
+}
+
 export interface ArchivedSportStat {
   count: number;
   wins: number;
@@ -65,7 +79,7 @@ export interface ArchivedSportStat {
   wlMises?: number;
   oddsSum?: number;
   oddsCount?: number;
-  recentOutcomes: Array<{ ts: number; won: boolean }>;
+  recentOutcomes: ArchivedOutcomeEntry[];
 }
 
 export interface ArchivedDayStat {
@@ -344,8 +358,15 @@ export function archiveAndPurgeExpiredMonths(
       spStat.oddsCount = (spStat.oddsCount || 0) + 1;
     }
     spStat.profit = roundEuroCents(spStat.profit + profit);
-    spStat.recentOutcomes.push({ ts: parsedDate.ts, won });
-    spStat.recentOutcomes.sort((a, b) => a.ts - b.ts);
+    spStat.recentOutcomes.push({
+      ts: parsedDate.ts,
+      won,
+      outcome: won ? 'W' : lost ? 'L' : 'V',
+      id: p.id,
+    });
+    spStat.recentOutcomes.sort(
+      (a, b) => a.ts - b.ts || (a.id || '').localeCompare(b.id || '')
+    );
     if (spStat.recentOutcomes.length > 10) {
       spStat.recentOutcomes = spStat.recentOutcomes.slice(-10);
     }
@@ -506,7 +527,9 @@ export function mergeArchivedMonthForScope(
   }
 
   for (const s of allSports) {
-    summary.sports[s].recentOutcomes.sort((a, b) => a.ts - b.ts);
+    summary.sports[s].recentOutcomes.sort(
+      (a, b) => a.ts - b.ts || (a.id || '').localeCompare(b.id || '')
+    );
     if (summary.sports[s].recentOutcomes.length > 10) {
       summary.sports[s].recentOutcomes = summary.sports[s].recentOutcomes.slice(-10);
     }
@@ -629,7 +652,9 @@ export function summarizeArchivedMonths(
   }
 
   for (const dk of detailedKeys) {
-    byDetailedSport[dk].recentOutcomes.sort((a, b) => a.ts - b.ts);
+    byDetailedSport[dk].recentOutcomes.sort(
+      (a, b) => a.ts - b.ts || (a.id || '').localeCompare(b.id || '')
+    );
     if (byDetailedSport[dk].recentOutcomes.length > 10) {
       byDetailedSport[dk].recentOutcomes = byDetailedSport[dk].recentOutcomes.slice(-10);
     }

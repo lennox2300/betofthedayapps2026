@@ -250,10 +250,10 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
       (sKey) => selectedSport === 'All' || sKey === selectedSport
     )
       .flatMap((sKey) => combinedStats.bySport[sKey].recentOutcomes)
-      .sort((a, b) => a.ts - b.ts)
+      .sort((a, b) => a.ts - b.ts || (a.id || '').localeCompare(b.id || ''))
       .slice(-10)
       .map((item, idx) => ({
-        id: `sb-rf-${idx}-${item.ts}`,
+        id: `sb-rf-${item.id || idx}-${idx}-${item.ts}`,
         outcome: item.outcome,
       }));
 
