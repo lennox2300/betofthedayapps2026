@@ -245,17 +245,6 @@ export const PicksListView: React.FC<PicksListViewProps> = ({
     return filteredPicks.slice(start, start + perPage);
   }, [filteredPicks, effectivePagination, safePage, perPage, maxVisibleItems]);
 
-  const visibleFormCounts = useMemo(() => {
-    let w = 0;
-    let l = 0;
-    for (const p of visiblePicks) {
-      const code = getPickOutcomeCode(p.status);
-      if (code === 'W') w += 1;
-      else if (code === 'L') l += 1;
-    }
-    return { w, l };
-  }, [visiblePicks]);
-
   // Summary strip stats for filteredPicks (plus live pending info across the active sport/scope)
   const summary = useMemo(() => {
     let miseTotale = 0;
@@ -344,22 +333,27 @@ export const PicksListView: React.FC<PicksListViewProps> = ({
             </div>
           )}
 
-          {showMobileVisibleForm && visiblePicks.length > 0 && (
+          {showMobileVisibleForm && picks.length > 0 && (
             <div
-              className="flex lg:hidden items-center gap-1.5 ml-auto shrink-0 mono tabular-nums"
-              title={`Forme sur les ${visiblePicks.length} derniers paris listés`}
+              className="flex lg:hidden items-center gap-1 md:gap-1.5 ml-auto shrink-0 mono tabular-nums"
+              title="Bilan W / L / V sur la sélection affichée"
             >
               <span className="text-[9.5px] md:text-[10.5px] font-bold text-[#c3ccdb] whitespace-nowrap">
                 Forme :
               </span>
-              <span className="inline-flex items-center gap-[3px] text-[11.5px] md:text-[12.5px] font-black leading-none">
+              <span className="inline-flex items-center gap-[2px] md:gap-[3px] text-[11px] md:text-[12.5px] font-black leading-none">
                 <span className="text-[#34d399]">W</span>
-                <span className="text-white">{visibleFormCounts.w}</span>
+                <span className="text-white">{counts.W}</span>
               </span>
               <span className="text-[#52525b] text-[10px] font-bold">·</span>
-              <span className="inline-flex items-center gap-[3px] text-[11.5px] md:text-[12.5px] font-black leading-none">
+              <span className="inline-flex items-center gap-[2px] md:gap-[3px] text-[11px] md:text-[12.5px] font-black leading-none">
                 <span className="text-[#f87171]">L</span>
-                <span className="text-white">{visibleFormCounts.l}</span>
+                <span className="text-white">{counts.L}</span>
+              </span>
+              <span className="text-[#52525b] text-[10px] font-bold">·</span>
+              <span className="inline-flex items-center gap-[2px] md:gap-[3px] text-[11px] md:text-[12.5px] font-black leading-none">
+                <span className="text-[#94a3b8]">V</span>
+                <span className="text-white">{counts.V}</span>
               </span>
             </div>
           )}

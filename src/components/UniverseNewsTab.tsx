@@ -313,7 +313,22 @@ export const UniverseNewsTab: React.FC<UniverseNewsTabProps> = ({
     [combinedFeed, visibleCount]
   );
 
-  const remainingCount = Math.max(0, combinedFeed.length - visibleEntries.length);
+  const isFocusedPcArticleView = isDesktopLg && openId !== null;
+
+  const displayedEntries = useMemo(() => {
+    if (!isFocusedPcArticleView) return visibleEntries;
+    const matched = combinedFeed.filter((entry) =>
+      entry.kind === 'article' ? entry.article.id === openId : entry.ticket.id === openId
+    );
+    return matched.length > 0 ? matched : visibleEntries;
+  }, [isFocusedPcArticleView, combinedFeed, visibleEntries, openId]);
+
+  const hasSingleFocusedPcEntry =
+    isFocusedPcArticleView && displayedEntries.length === 1;
+
+  const remainingCount = hasSingleFocusedPcEntry
+    ? 0
+    : Math.max(0, combinedFeed.length - visibleEntries.length);
 
   // Règle générale : un seul article ouvert à la fois
   const toggleOpenArticle = (id: string) => {
@@ -324,6 +339,10 @@ export const UniverseNewsTab: React.FC<UniverseNewsTabProps> = ({
     setOpenId(next);
     if (next) {
       window.requestAnimationFrame(() => {
+        if (isDesktopLg) {
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+          return;
+        }
         const el = articleRefs.current[next];
         if (el) {
           el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -345,8 +364,14 @@ export const UniverseNewsTab: React.FC<UniverseNewsTabProps> = ({
           </p>
         </div>
       ) : (
-        <div className="flex flex-col gap-2.5 md:gap-3 lg:grid lg:grid-cols-2 xl:grid-cols-3 lg:gap-4 lg:items-stretch">
-          {visibleEntries.map((entry) => {
+        <div
+          className={
+            hasSingleFocusedPcEntry
+              ? 'flex flex-col gap-3'
+              : 'flex flex-col gap-2.5 md:gap-3 lg:grid lg:grid-cols-2 xl:grid-cols-3 lg:gap-4 lg:items-stretch'
+          }
+        >
+          {displayedEntries.map((entry) => {
             if (entry.kind === 'ticketImage') {
               const t = entry.ticket;
               const isPublic = t.isPublic === true;
@@ -697,13 +722,9 @@ export const UniverseNewsTab: React.FC<UniverseNewsTabProps> = ({
                             )
                           )}
 
-                          {!isPlayingThisMedia && (
+                          {!isPlayingThisMedia && media.kind !== 'photo' && (
                             <span className="pointer-events-none absolute left-2.5 bottom-2.5 mono text-[10px] font-bold px-2 py-[3px] rounded-full bg-black/60 text-white tracking-[0.08em]">
-                              {media.kind === 'photo'
-                                ? 'PHOTO'
-                                : media.kind === 'video'
-                                ? 'VIDÉO'
-                                : 'YOUTUBE'}
+                              {media.kind === 'video' ? 'VIDÉO' : 'YOUTUBE'}
                             </span>
                           )}
                         </div>
@@ -725,7 +746,7 @@ export const UniverseNewsTab: React.FC<UniverseNewsTabProps> = ({
                     <>
                       {!isOpen ? (
                         <>
-                          {/* Folded Mobile & Tablet (< 1024px) : Titre + extrait à gauche, vignette agrandie et non rognée à droite */}
+                          {/* Folded Mobile & Tablet (< 1024px) : Titre + extrait + Lire la suite à gauche, vignette agrandie vers la gauche et le bas à droite */}
                           <div className="flex lg:hidden items-start gap-2.5 sm:gap-3 md:gap-4">
                             <div className="flex-1 min-w-0 flex flex-col gap-1.5 md:gap-2">
                               <h5 className="text-[14.5px] sm:text-[15px] md:text-[16px] font-extrabold leading-[1.35] text-[#e8edf5] break-words">
@@ -734,6 +755,15 @@ export const UniverseNewsTab: React.FC<UniverseNewsTabProps> = ({
                               <p className="text-[12.5px] sm:text-[13px] leading-[1.55] text-[#c3ccdb] break-words whitespace-pre-line line-clamp-2">
                                 {article.content}
                               </p>
+                              <button
+                                type="button"
+                                onClick={() => toggleOpenArticle(article.id)}
+                                style={{ color: accentColor }}
+                                className="mt-0.5 self-start min-h-[32px] py-0.5 px-0 rounded-[8px] bg-transparent border-0 text-[13px] font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+                              >
+                                <span>Lire la suite</span>
+                                <ChevronDown size={15} aria-hidden="true" />
+                              </button>
                             </div>
 
                             {showFoldedMedia && media && (
@@ -749,14 +779,14 @@ export const UniverseNewsTab: React.FC<UniverseNewsTabProps> = ({
                                       ? 'linear-gradient(135deg,#1f3a3a,#16262b 55%,#2a2f4a)'
                                       : 'linear-gradient(135deg,#4a2330,#1e1a2b 55%,#2a2f4a)',
                                 }}
-                                className="relative flex-none w-[108px] h-[66px] sm:w-[120px] sm:h-[72px] md:w-[176px] md:h-[100px] rounded-[10px] border border-[#313137] overflow-hidden flex items-center justify-center p-0 cursor-pointer"
+                                className="relative flex-none w-[136px] h-[88px] sm:w-[154px] sm:h-[96px] md:w-[216px] md:h-[124px] rounded-[10px] border border-[#313137] overflow-hidden flex items-center justify-center p-0 cursor-pointer"
                               >
                                 {media.kind === 'photo' && (
                                   <img
                                     src={media.src}
                                     alt={article.title}
-                                    width={176}
-                                    height={100}
+                                    width={216}
+                                    height={124}
                                     loading="lazy"
                                     onError={() =>
                                       setBrokenImages((prev) => ({ ...prev, [article.id]: true }))
@@ -771,8 +801,8 @@ export const UniverseNewsTab: React.FC<UniverseNewsTabProps> = ({
                                       <img
                                         src={media.poster}
                                         alt={article.title}
-                                        width={176}
-                                        height={100}
+                                        width={216}
+                                        height={124}
                                         loading="lazy"
                                         onError={() =>
                                           setBrokenImages((prev) => ({
@@ -911,13 +941,11 @@ export const UniverseNewsTab: React.FC<UniverseNewsTabProps> = ({
                                   </>
                                 )}
 
-                                <span className="pointer-events-none absolute left-2 bottom-2 mono text-[9.5px] font-bold px-2 py-[2px] rounded-full bg-black/65 text-white tracking-[0.08em]">
-                                  {media.kind === 'photo'
-                                    ? 'PHOTO'
-                                    : media.kind === 'video'
-                                    ? 'VIDÉO'
-                                    : 'YOUTUBE'}
-                                </span>
+                                {media.kind !== 'photo' && (
+                                  <span className="pointer-events-none absolute left-2 bottom-2 mono text-[9.5px] font-bold px-2 py-[2px] rounded-full bg-black/65 text-white tracking-[0.08em]">
+                                    {media.kind === 'video' ? 'VIDÉO' : 'YOUTUBE'}
+                                  </span>
+                                )}
                               </button>
                             )}
 
@@ -967,7 +995,13 @@ export const UniverseNewsTab: React.FC<UniverseNewsTabProps> = ({
                     )}
 
                     {/* Card Footer */}
-                    <div className="flex flex-wrap items-center gap-2 md:gap-2.5 lg:mt-auto lg:pt-2 lg:border-t lg:border-[#27272c]/70">
+                    <div
+                      className={`${
+                        !isOpen && !linkedPick && !liveInfo
+                          ? 'hidden lg:flex'
+                          : 'flex'
+                      } flex-wrap items-center gap-2 md:gap-2.5 lg:mt-auto lg:pt-2 lg:border-t lg:border-[#27272c]/70`}
+                    >
                       {linkedPick && linkedPickResult && (
                         <>
                           <span
@@ -1012,7 +1046,9 @@ export const UniverseNewsTab: React.FC<UniverseNewsTabProps> = ({
                         type="button"
                         onClick={() => toggleOpenArticle(article.id)}
                         style={{ color: accentColor }}
-                        className="ml-auto min-h-[44px] md:min-h-[40px] lg:min-h-[34px] px-2 md:px-3 rounded-[10px] bg-transparent border-0 text-[13px] font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+                        className={`ml-auto min-h-[44px] md:min-h-[40px] lg:min-h-[34px] px-2 md:px-3 rounded-[10px] bg-transparent border-0 text-[13px] font-extrabold items-center gap-1.5 cursor-pointer ${
+                          isOpen ? 'inline-flex' : 'hidden lg:inline-flex'
+                        }`}
                       >
                         <span>{isOpen ? 'Réduire' : 'Lire la suite'}</span>
                         <ChevronDown
