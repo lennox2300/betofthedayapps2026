@@ -2404,7 +2404,7 @@ const autoAbbreviateTeam = (name: string): string => {
                         onChange={(e) => setNewPickIsPublic(e.target.value === 'public')}
                         className="w-full min-h-[48px] text-[15px] sm:text-[16px] bg-white border border-[#cbd5e1] rounded-[10px] px-4 py-2 text-[#111827] font-bold focus:outline-none focus:border-[#f7c600] focus:ring-2 focus:ring-[#f7c600]/30 font-mono cursor-pointer transition"
                       >
-                        <option value="public">🔓 Public (Accueil)</option>
+                        <option value="public">Public (Accueil)</option>
                         <option value="vip">👑 VIP (Membres VIP)</option>
                       </select>
                     </div>
@@ -3446,7 +3446,7 @@ const autoAbbreviateTeam = (name: string): string => {
                                 }`}
                                 title="Cliquez pour permuter la visibilité (Public / VIP)"
                               >
-                                {pick.isPublic ? '🔓 Public' : '👑 VIP'}
+                                {pick.isPublic ? 'Public' : '👑 VIP'}
                               </button>
                             </div>
 
@@ -5535,7 +5535,7 @@ const autoAbbreviateTeam = (name: string): string => {
                   onChange={(e) => setEditingPick({ ...editingPick, isPublic: e.target.value === 'public' })}
                   className="w-full min-h-[46px] text-[15px] bg-white border border-[#cbd5e1] rounded-[10px] px-4 py-2 text-[#111827] font-bold focus:outline-none focus:border-[#f7c600] font-mono cursor-pointer transition"
                 >
-                  <option value="public">🔓 Public</option>
+                  <option value="public">Public</option>
                   <option value="vip">👑 VIP</option>
                 </select>
               </div>

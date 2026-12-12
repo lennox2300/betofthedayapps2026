@@ -911,7 +911,7 @@ export default function VisitorView({
         </div>
         <div
           className={`grid gap-1 xl:gap-1.5 min-w-0 ${
-            rubrique === 'PUBLIC' ? 'grid-cols-3' : 'grid-cols-[1fr_1fr_1fr_1.15fr]'
+            perSport.length >= 4 ? 'grid-cols-[1fr_1fr_1fr_1.15fr]' : 'grid-cols-3'
           }`}
         >
           {perSport.map((p) => {
