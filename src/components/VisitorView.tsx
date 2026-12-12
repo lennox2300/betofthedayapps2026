@@ -138,7 +138,7 @@ export const TIPSTER_THEMES: Record<RubriqueId, TipsterTheme> = {
 
 // Portefeuille unique par espace (Base de départ 8 000 € gérant tous les sports sans division)
 const INITIAL_BANKROLLS: Record<RubriqueId, { total: number; Foot: number; Basket: number; Tennis: number; Multisport: number }> = {
-  PUBLIC: { total: 8000, Foot: 8000, Basket: 8000, Tennis: 8000, Multisport: 0 },
+  PUBLIC: { total: 8000, Foot: 8000, Basket: 8000, Tennis: 8000, Multisport: 8000 },
   VIP: { total: 8000, Foot: 8000, Basket: 8000, Tennis: 8000, Multisport: 8000 },
 };
 
@@ -171,8 +171,8 @@ export function getPickDateStr(p: Pick): string {
   return getParisDateIso(p.dateTime);
 }
 
-function buildTimelineDays(): TimelineDay[] {
-  const [yStr, mStr, dStr] = getParisTodayIso().split('-');
+function buildTimelineDays(baseTodayIso: string = getParisTodayIso()): TimelineDay[] {
+  const [yStr, mStr, dStr] = baseTodayIso.split('-');
   const today = new Date(
     parseInt(yStr, 10) || new Date().getFullYear(),
     (parseInt(mStr, 10) || new Date().getMonth() + 1) - 1,
@@ -211,7 +211,8 @@ export default function VisitorView({
   onSelectPage 
 }: VisitorViewProps) {
   const siteConfig = useSiteConfig();
-  const [days] = useState<TimelineDay[]>(buildTimelineDays);
+  const [todayParisKey, setTodayParisKey] = useState<string>(() => getParisTodayIso());
+  const days = useMemo(() => buildTimelineDays(todayParisKey), [todayParisKey]);
   const [rubrique, setRubrique] = useState<RubriqueId>('PUBLIC');
   const [sport, setSport] = useState<SportFilter>('All');
   const [dayIdx, setDayIdx] = useState<number>(() => {
@@ -219,6 +220,21 @@ export default function VisitorView({
     const todayIndex = initialDays.findIndex((d) => d.isToday);
     return todayIndex >= 0 ? todayIndex : 15;
   });
+
+  useEffect(() => {
+    const syncParisDay = () => {
+      const nextKey = getParisTodayIso();
+      setTodayParisKey((prev) => (prev === nextKey ? prev : nextKey));
+    };
+    const timer = window.setInterval(syncParisDay, 30000);
+    window.addEventListener('focus', syncParisDay);
+    document.addEventListener('visibilitychange', syncParisDay);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', syncParisDay);
+      document.removeEventListener('visibilitychange', syncParisDay);
+    };
+  }, []);
   const [activePage, setActivePage] = useState<MainTabKey>(() => {
     if (typeof window !== 'undefined') {
       return resolveMainTabFromPath(window.location.pathname) || 'home';
@@ -424,10 +440,26 @@ export default function VisitorView({
   const rubriqueDisplayName = rubrique === 'PUBLIC' ? 'Public' : 'VIP';
   const currentTheme = TIPSTER_THEMES[rubrique] || TIPSTER_THEMES.PUBLIC;
 
-  // Sports gérés par espace (Public : Foot, Basket, Tennis | VIP : Foot, Basket, Tennis, US)
+  // Standard sports picks (exclude image tickets "Ticket perso" from bankroll/list)
+  const standardPicks = useMemo(() => {
+    return picks.filter(isStandardBetPick);
+  }, [picks]);
+
+  const publicHasMultisport = useMemo(
+    () =>
+      standardPicks.some(
+        (p) => p.isPublic === true && classifyPickSport(p) === 'Multisport'
+      ),
+    [standardPicks]
+  );
+
+  // Sports gérés par espace (Public : Foot, Basket, Tennis + US si au moins 1 ticket MMA/US Public existe | VIP : Foot, Basket, Tennis, US)
   const availableSports = useMemo<MainSportCategory[]>(
-    () => (rubrique === 'PUBLIC' ? PUBLIC_MANAGED_SPORTS : ALL_MANAGED_SPORTS),
-    [rubrique]
+    () =>
+      rubrique === 'PUBLIC' && !publicHasMultisport
+        ? PUBLIC_MANAGED_SPORTS
+        : ALL_MANAGED_SPORTS,
+    [rubrique, publicHasMultisport]
   );
 
   // Auto-scroll timeline: Centre la carte du jour actif (ou affiche jusqu'à aujourd'hui si aucun jour n'est sélectionné)
@@ -449,11 +481,6 @@ export default function VisitorView({
     return () => clearTimeout(timer);
   }, [dayIdx, activePage, historyDayFilter, rubrique, sport]);
 
-  // Standard sports picks (exclude image tickets "Ticket perso" from bankroll/list)
-  const standardPicks = useMemo(() => {
-    return picks.filter(isStandardBetPick);
-  }, [picks]);
-
   // Compteurs des paris en attente du jour par espace et par sport (affichés sur l'accueil)
   const dayCountsBySpace = useMemo(() => {
     const emptyCounts = (): Record<MainSportCategory, number> => ({
@@ -469,9 +496,7 @@ export default function VisitorView({
       if (isPickSettled(p.status)) continue;
       const sCat = classifyPickSport(p);
       if (p.isPublic === true) {
-        if (sCat !== 'Multisport') {
-          pub[sCat] += 1;
-        }
+        pub[sCat] += 1;
       } else {
         vip[sCat] += 1;
       }
@@ -487,7 +512,6 @@ export default function VisitorView({
         if (pDate !== currentDay.isoDate) return false;
         if (!matchRubrique(p, rubrique)) return false;
         const pSport = classifyPickSport(p);
-        if (rubrique === 'PUBLIC' && pSport === 'Multisport') return false;
         if (sport !== 'All' && pSport !== sport) return false;
         return true;
       })
@@ -526,7 +550,6 @@ export default function VisitorView({
       const pDate = getPickDateStr(p);
       if (!pDate || (!currentDay.isToday && pDate > currentDay.isoDate)) continue;
       if (!matchRubrique(p, rubrique)) continue;
-      if (rubrique === 'PUBLIC' && classifyPickSport(p) === 'Multisport') continue;
       if (!isPickSettled(p.status)) continue;
       liveSettledMonths.add(pDate.slice(0, 7));
     }
@@ -545,7 +568,6 @@ export default function VisitorView({
       const pDate = getPickDateStr(p);
       if (!pDate || (!currentDay.isToday && pDate > currentDay.isoDate)) return false;
       if (!matchRubrique(p, rubrique)) return false;
-      if (rubrique === 'PUBLIC' && classifyPickSport(p) === 'Multisport') return false;
       return isPickSettled(p.status);
     });
     const liveProfit = spaceSettled.reduce((acc, p) => acc + getPickProfit(p), 0);
@@ -573,7 +595,6 @@ export default function VisitorView({
       if (bankrollPeriod === 'month' && pDate.slice(0, 7) !== currentMonthKey) return false;
       if (!matchRubrique(p, rubrique)) return false;
       const pSport = classifyPickSport(p);
-      if (rubrique === 'PUBLIC' && pSport === 'Multisport') return false;
       if (sport !== 'All' && pSport !== sport) return false;
       return true;
     });
@@ -696,7 +717,6 @@ export default function VisitorView({
         const pDate = getPickDateStr(p);
         if (pDate !== d.isoDate) return false;
         if (!matchRubrique(p, rubrique)) return false;
-        if (rubrique === 'PUBLIC' && classifyPickSport(p) === 'Multisport') return false;
         if (sport !== 'All' && classifyPickSport(p) !== sport) return false;
         return true;
       });
@@ -757,7 +777,6 @@ export default function VisitorView({
       if (bankrollPeriod === 'month' && pDate.slice(0, 7) !== currentMonthKey) return false;
       if (!matchRubrique(p, rubrique)) return false;
       const pSport = classifyPickSport(p);
-      if (rubrique === 'PUBLIC' && pSport === 'Multisport') return false;
       if (sport !== 'All' && pSport !== sport) return false;
       return isPickSettled(p.status) && p.odds && p.odds > 1;
     });
@@ -1540,7 +1559,10 @@ export default function VisitorView({
                   const isActiveSpace = activePage !== 'banker' && rubrique === spaceId;
                   const sTheme = TIPSTER_THEMES[spaceId];
                   const spaceLabel = spaceId === 'PUBLIC' ? 'Public' : 'VIP';
-                  const spaceSports = spaceId === 'PUBLIC' ? PUBLIC_MANAGED_SPORTS : ALL_MANAGED_SPORTS;
+                  const spaceSports =
+                    spaceId === 'PUBLIC' && !publicHasMultisport
+                      ? PUBLIC_MANAGED_SPORTS
+                      : ALL_MANAGED_SPORTS;
                   const countsMap = dayCountsBySpace[spaceId];
                   const isAllSelected = isActiveSpace && sport === 'All';
 
@@ -1556,7 +1578,11 @@ export default function VisitorView({
                           : '#151518',
                       }}
                       className={`${
-                        spaceId === 'PUBLIC' ? 'flex-[42] gap-1.5' : 'flex-[50] gap-0.5'
+                        spaceId === 'PUBLIC'
+                          ? publicHasMultisport
+                            ? 'flex-[50] gap-0.5'
+                            : 'flex-[42] gap-1.5'
+                          : 'flex-[50] gap-0.5'
                       } min-w-0 min-h-[38px] px-1.5 py-[3px] rounded-[11px] border flex items-center shadow-sm transition-all`}
                     >
                       <button
@@ -1610,7 +1636,7 @@ export default function VisitorView({
 
                       <div
                         className={`flex-1 min-w-0 flex items-center gap-[2px] ${
-                          spaceId === 'VIP' ? 'justify-between' : 'justify-around'
+                          spaceId === 'VIP' || publicHasMultisport ? 'justify-between' : 'justify-around'
                         }`}
                       >
                         {spaceSports.map((sId) => {
@@ -1682,7 +1708,10 @@ export default function VisitorView({
                   const isActiveSpace = activePage !== 'banker' && rubrique === spaceId;
                   const sTheme = TIPSTER_THEMES[spaceId];
                   const spaceLabel = spaceId === 'PUBLIC' ? 'Public' : 'VIP';
-                  const spaceSports = spaceId === 'PUBLIC' ? PUBLIC_MANAGED_SPORTS : ALL_MANAGED_SPORTS;
+                  const spaceSports =
+                    spaceId === 'PUBLIC' && !publicHasMultisport
+                      ? PUBLIC_MANAGED_SPORTS
+                      : ALL_MANAGED_SPORTS;
                   const countsMap = dayCountsBySpace[spaceId];
                   const isAllSelected = isActiveSpace && sport === 'All';
 
@@ -1827,7 +1856,10 @@ export default function VisitorView({
                   const isActiveSpace = activePage !== 'banker' && rubrique === spaceId;
                   const sTheme = TIPSTER_THEMES[spaceId];
                   const spaceLabel = spaceId === 'PUBLIC' ? 'Public' : 'VIP';
-                  const spaceSports = spaceId === 'PUBLIC' ? PUBLIC_MANAGED_SPORTS : ALL_MANAGED_SPORTS;
+                  const spaceSports =
+                    spaceId === 'PUBLIC' && !publicHasMultisport
+                      ? PUBLIC_MANAGED_SPORTS
+                      : ALL_MANAGED_SPORTS;
                   const countsMap = dayCountsBySpace[spaceId];
                   const isAllSelected = isActiveSpace && sport === 'All';
 

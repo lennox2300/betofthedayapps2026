@@ -107,19 +107,20 @@ export const TipsterUniverse: React.FC<TipsterUniverseProps> = ({
     setActiveView('bio');
   }, [rubrique, resetKey]);
 
-  const coreDetailedSports = useMemo<DetailedSportCategory[]>(
-    () => (rubrique === 'PUBLIC' ? PUBLIC_DETAILED_SPORTS : CORE_DETAILED_SPORTS),
-    [rubrique]
-  );
-
-  // All standard picks belonging to this space (excluding image tickets and Multisport on Public)
+  // All standard picks belonging to this space (excluding image tickets)
   const rubriqueAllPicks = useMemo(() => {
-    return picks.filter((p) => {
-      if (!isStandardBetPick(p) || !matchRubrique(p, rubrique)) return false;
-      if (rubrique === 'PUBLIC' && classifyPickSport(p) === 'Multisport') return false;
-      return true;
-    });
+    return picks.filter((p) => isStandardBetPick(p) && matchRubrique(p, rubrique));
   }, [picks, rubrique]);
+
+  const coreDetailedSports = useMemo<DetailedSportCategory[]>(() => {
+    if (rubrique !== 'PUBLIC') return CORE_DETAILED_SPORTS;
+    const publicExtras = CORE_DETAILED_SPORTS.filter(
+      (s) =>
+        !PUBLIC_DETAILED_SPORTS.includes(s) &&
+        rubriqueAllPicks.some((p) => classifyDetailedPickSport(p) === s)
+    );
+    return [...PUBLIC_DETAILED_SPORTS, ...publicExtras];
+  }, [rubrique, rubriqueAllPicks]);
 
   // Settled picks only
   const settledUniversePicks = useMemo(() => {
@@ -162,8 +163,7 @@ export const TipsterUniverse: React.FC<TipsterUniverseProps> = ({
     const spaceAdjustment = rubrique === 'VIP' ? bankrollAdjustments.VIP : bankrollAdjustments.PUBLIC;
     const currentBankroll = roundEuroCents(initialBankrollTotal + spaceAdjustment + profit);
 
-    const archivedSportKeys =
-      rubrique === 'PUBLIC' ? PUBLIC_DETAILED_SPORTS : ALL_DETAILED_SPORTS;
+    const archivedSportKeys = ALL_DETAILED_SPORTS;
     const liveChronoOutcomes = [...settledUniversePicks]
       .sort(comparePicksChronologicalAsc)
       .map((p) => {

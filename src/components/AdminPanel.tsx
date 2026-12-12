@@ -865,7 +865,6 @@ const autoAbbreviateTeam = (name: string): string => {
     const computeStandardProfit = (rub: 'PUBLIC' | 'VIP') => {
       const spaceSettled = standardPicks.filter((p) => {
         if (rub === 'PUBLIC' ? p.isPublic !== true : p.isPublic === true) return false;
-        if (rub === 'PUBLIC' && classifyPickSport(p) === 'Multisport') return false;
         return isPickSettled(p.status);
       });
       const liveMonths = new Set<string>();

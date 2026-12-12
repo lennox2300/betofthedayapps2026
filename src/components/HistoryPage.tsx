@@ -152,7 +152,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
     return source.filter((p) => {
       if (scopeMode === 'all') return true;
       if (rubrique === 'PUBLIC') {
-        return p.isPublic === true && classifyPickSport(p) !== 'Multisport';
+        return p.isPublic === true;
       }
       return p.isPublic !== true;
     });
@@ -172,7 +172,10 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
     });
   }, [profileAllPicks, selectedDayIso, todayMonthKey]);
 
-  const includeUsSport = rubrique === 'VIP' || scopeMode === 'all';
+  const includeUsSport =
+    rubrique === 'VIP' ||
+    scopeMode === 'all' ||
+    scopedBasePicks.some((p) => classifyPickSport(p) === 'Multisport');
 
   const historySportCounts = useMemo(() => {
     const counts = {

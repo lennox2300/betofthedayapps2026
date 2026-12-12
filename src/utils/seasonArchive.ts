@@ -637,7 +637,6 @@ export function summarizeArchivedMonths(
 
         const mainCat: MainSportCategory =
           dk === 'Foot' ? 'Foot' : dk === 'Basket' ? 'Basket' : dk === 'Tennis' ? 'Tennis' : 'Multisport';
-        if (rubrique === 'PUBLIC' && mainCat === 'Multisport') continue;
         byMainSport[mainCat].count += sp.count;
         byMainSport[mainCat].wins += sp.wins;
         byMainSport[mainCat].losses += sp.losses;

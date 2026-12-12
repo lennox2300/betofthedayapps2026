@@ -910,6 +910,137 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
     );
   };
 
+  const renderMobileDayVolet = (
+    group: ReturnType<typeof buildPcDayGroups>[number],
+    scopePrefix: string
+  ) => {
+    const stateKey = `${scopePrefix}:${group.dayKey}`;
+    const isOpen = Boolean(openPcDayKeys[stateKey]);
+    const positive = group.profit > 0;
+    const negative = group.profit < 0;
+    const singleTicket = group.tickets.length === 1 ? group.tickets[0] : null;
+    const uniqueSports = Array.from(
+      new Set(group.tickets.map((t) => normalizeSuperBankerSport(t.sport)))
+    );
+
+    return (
+      <div
+        key={stateKey}
+        className={`rounded-2xl border overflow-hidden transition ${
+          positive
+            ? 'border-[#34d399]/35 bg-[#34d399]/[0.05]'
+            : negative
+            ? 'border-[#f87171]/35 bg-[#f87171]/[0.05]'
+            : 'border-[#27272c] bg-[#151518]'
+        }`}
+      >
+        <button
+          type="button"
+          onClick={() =>
+            setOpenPcDayKeys((prev) => ({ ...prev, [stateKey]: !prev[stateKey] }))
+          }
+          className="w-full px-3.5 py-2.5 sm:px-4 sm:py-3 text-left cursor-pointer hover:bg-white/[0.02] transition"
+        >
+          <div className="flex items-center justify-between gap-2 min-w-0">
+            <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-wrap">
+              <span className="text-[#cbd5e1] shrink-0">
+                {isOpen ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
+              </span>
+              <span className="text-[13.5px] sm:text-[14.5px] font-black text-white whitespace-nowrap">
+                {group.dayLabel}
+              </span>
+              <span className="mono text-[10.5px] font-bold text-[#cbd5e1] whitespace-nowrap">
+                · {group.tickets.length} ticket{group.tickets.length > 1 ? 's' : ''}
+              </span>
+              <span className="inline-flex items-center gap-1 shrink-0">
+                {uniqueSports.map((sp) => (
+                  <span key={sp} className="inline-flex items-center">
+                    {renderSportIcon(sp, 'sm')}
+                  </span>
+                ))}
+              </span>
+            </div>
+            <span className="text-[#cbd5e1] text-[14px] shrink-0">
+              {isOpen ? '▴' : '▾'}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-3 gap-2 pt-2 mt-2 border-t border-white/[0.06]">
+            <div>
+              <small className="block mono text-[9px] tracking-wider text-[#cbd5e1] uppercase">
+                PROFIT NET
+              </small>
+              <b
+                className={`mono text-[13px] sm:text-[14px] font-extrabold tabular-nums whitespace-nowrap ${
+                  positive
+                    ? 'text-[#34d399]'
+                    : negative
+                    ? 'text-[#f87171]'
+                    : 'text-[#e2e8f0]'
+                }`}
+              >
+                {formatEuroSigned(group.profit)}
+              </b>
+            </div>
+
+            <div className="text-center">
+              {singleTicket ? (
+                <>
+                  <small className="block mono text-[9px] tracking-wider text-[#cbd5e1] uppercase">
+                    COTE · MISE
+                  </small>
+                  <b className="mono text-[12.5px] sm:text-[13.5px] font-extrabold text-white tabular-nums whitespace-nowrap">
+                    {getSuperBankerOdds(singleTicket) > 0
+                      ? getSuperBankerOdds(singleTicket).toFixed(2)
+                      : '—'}{' '}
+                    <span className="text-[#52525b] font-normal">·</span>{' '}
+                    {getSuperBankerStake(singleTicket) > 0
+                      ? `${getSuperBankerStake(singleTicket).toLocaleString('fr-FR')} €`
+                      : '—'}
+                  </b>
+                </>
+              ) : (
+                <>
+                  <small className="block mono text-[9px] tracking-wider text-[#cbd5e1] uppercase">
+                    TOTAL MISÉ
+                  </small>
+                  <b className="mono text-[12.5px] sm:text-[13.5px] font-extrabold text-white tabular-nums whitespace-nowrap">
+                    {group.totalStake.toLocaleString('fr-FR')} €
+                  </b>
+                </>
+              )}
+            </div>
+
+            <div className="text-right">
+              <small className="block mono text-[9px] tracking-wider text-[#cbd5e1] uppercase">
+                BILAN
+              </small>
+              <b className="text-[12.5px] sm:text-[13.5px] font-extrabold text-white tabular-nums whitespace-nowrap">
+                {group.wins > 0 || group.losses > 0 ? (
+                  <>
+                    <span>{group.wins}</span>
+                    <span className="text-[#34d399]">W</span>
+                    <span className="text-[#63636b] mx-1">/</span>
+                    <span>{group.losses}</span>
+                    <span className="text-[#f87171]">L</span>
+                  </>
+                ) : (
+                  <span className="text-[#cbd5e1]">{group.voids}V</span>
+                )}
+              </b>
+            </div>
+          </div>
+        </button>
+
+        {isOpen && (
+          <div className="p-2.5 sm:p-3 space-y-2.5 border-t border-white/[0.06]">
+            {group.tickets.map(renderSettledTicketCard)}
+          </div>
+        )}
+      </div>
+    );
+  };
+
   // Compact Bankroll Super Banker (Téléphone < 768px uniquement : onglets NOV / GLOBAL au-dessus de l'encadrement)
   const renderCompactPhoneBankroll = () => (
     <div className="w-full">
@@ -1793,7 +1924,9 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
 
         {recentWeekTickets.length > 0 ? (
           <>
-            <div className="lg:hidden space-y-2.5">{recentWeekTickets.map(renderSettledTicketCard)}</div>
+            <div className="lg:hidden space-y-2.5">
+              {pcRecentDays.map((group) => renderMobileDayVolet(group, 'recent'))}
+            </div>
             <div className="hidden lg:block space-y-2.5">
               {pcRecentDays.map((group) => renderPcDayVolet(group, 'recent'))}
             </div>
@@ -2038,7 +2171,9 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
                           {isWeekOpen && (
                             <div className="px-3.5 pb-4 sm:px-5 sm:pb-5 pt-2.5 space-y-2.5 border-t border-white/[0.06]">
                               <div className="lg:hidden space-y-2.5">
-                                {week.tickets.map(renderSettledTicketCard)}
+                                {week.dayGroups.map((group) =>
+                                  renderMobileDayVolet(group, weekStateKey)
+                                )}
                               </div>
                               <div className="hidden lg:block space-y-2.5">
                                 {week.dayGroups.map((group) =>

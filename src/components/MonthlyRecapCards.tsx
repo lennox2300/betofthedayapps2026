@@ -207,19 +207,19 @@ export const MonthlyRecapCards: React.FC<MonthlyRecapCardsProps> = ({
 
   // Left card sport breakdown
   const sportsRows = useMemo(() => {
-    const extraSports: DetailedSportCategory[] = DYNAMIC_DETAILED_SPORTS;
-    const activeExtras =
+    const extraSports: DetailedSportCategory[] =
       rubrique === 'PUBLIC'
-        ? []
-        : extraSports.filter(
-            (ex) =>
-              leftCardLivePicks.some((p) => classifyDetailedPickSport(p) === ex) ||
-              Boolean(!isGlobalMode && archivedMonthSummary && archivedMonthSummary.sports[ex]?.count > 0) ||
-              archivedGlobalExtras.some((e) => (e.sports[ex]?.count || 0) > 0)
-          );
+        ? (['NHL', 'NFL', 'MMA', ...DYNAMIC_DETAILED_SPORTS] as DetailedSportCategory[])
+        : DYNAMIC_DETAILED_SPORTS;
+    const activeExtras = extraSports.filter(
+      (ex) =>
+        leftCardLivePicks.some((p) => classifyDetailedPickSport(p) === ex) ||
+        Boolean(!isGlobalMode && archivedMonthSummary && archivedMonthSummary.sports[ex]?.count > 0) ||
+        archivedGlobalExtras.some((e) => (e.sports[ex]?.count || 0) > 0)
+    );
     const orderedSports: DetailedSportCategory[] =
       rubrique === 'PUBLIC'
-        ? PUBLIC_DETAILED_SPORTS
+        ? [...PUBLIC_DETAILED_SPORTS, ...activeExtras]
         : [...CORE_DETAILED_SPORTS, ...activeExtras];
 
     return orderedSports.map((sportKey) => {
@@ -680,7 +680,11 @@ export const MonthlyRecapCards: React.FC<MonthlyRecapCardsProps> = ({
                 >
                   Global
                 </button>
-                {(rubrique === 'PUBLIC' ? PUBLIC_MANAGED_SPORTS : ALL_MANAGED_SPORTS).map((spOpt) => {
+                {(rubrique === 'PUBLIC' &&
+                !picks.some((p) => p.isPublic === true && classifyPickSport(p) === 'Multisport')
+                  ? PUBLIC_MANAGED_SPORTS
+                  : ALL_MANAGED_SPORTS
+                ).map((spOpt) => {
                   const active = rightSport === spOpt;
                   const spTitle = getMainSportLabel(spOpt);
                   return (
