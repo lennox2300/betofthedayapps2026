@@ -31,7 +31,6 @@ import {
   normalizeSuperBankerSport,
 } from '../utils/superBankerArchive';
 import {
-  compareDateTimesAsc,
   compareDateTimesDesc,
   formatEuroSigned,
 } from '../utils/pickDisplay';
@@ -446,9 +445,11 @@ export const SuperBankerPage: React.FC<SuperBankerPageProps> = ({
     if (activeBanker && !actives.some((item) => item.id === activeBanker.id)) {
       actives.push(activeBanker);
     }
-    return actives.sort((a, b) =>
-      compareDateTimesAsc(a.dateTime, b.dateTime, a.createdAt, b.createdAt)
-    );
+    return actives.sort((a, b) => {
+      const cmp = compareDateTimesDesc(a.dateTime, b.dateTime, a.createdAt, b.createdAt);
+      if (cmp !== 0) return cmp;
+      return (b.id || '').localeCompare(a.id || '');
+    });
   }, [allBankers, activeBanker]);
 
   const activePeriodShortTag = bankrollPeriod === 'month' ? currentMonthShortUpper : 'GLOBAL';

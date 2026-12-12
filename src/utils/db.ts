@@ -9,6 +9,7 @@ import {
   loadSuperBankerArchives,
   saveSuperBankerArchives,
 } from './superBankerArchive';
+import { compareDateTimesDesc } from './pickDisplay';
 
 import {
   DB_UPDATED_EVENT,
@@ -1286,9 +1287,11 @@ export const dbStore = {
         changed = true;
       }
 
-      const normalized = purgeRes.keptItems.sort(
-        (a, b) => new Date(b.dateTime || b.createdAt).getTime() - new Date(a.dateTime || a.createdAt).getTime()
-      );
+      const normalized = purgeRes.keptItems.sort((a, b) => {
+        const cmp = compareDateTimesDesc(a.dateTime, b.dateTime, a.createdAt, b.createdAt);
+        if (cmp !== 0) return cmp;
+        return (b.id || '').localeCompare(a.id || '');
+      });
 
       if (changed) {
         localStorage.setItem('betofday_super_banker_v1', JSON.stringify(normalized));
@@ -1342,8 +1345,14 @@ export const dbStore = {
       base.unshift(item);
     }
 
-    localStorage.setItem('betofday_super_banker_v1', JSON.stringify(base));
-    void syncSuperBankersListToSupabase(base);
+    const sortedBase = [...base].sort((a, b) => {
+      const cmp = compareDateTimesDesc(a.dateTime, b.dateTime, a.createdAt, b.createdAt);
+      if (cmp !== 0) return cmp;
+      return (b.id || '').localeCompare(a.id || '');
+    });
+
+    localStorage.setItem('betofday_super_banker_v1', JSON.stringify(sortedBase));
+    void syncSuperBankersListToSupabase(sortedBase);
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('betofday:super-banker-updated'));
     }
